@@ -1,4 +1,5 @@
-import { P, svg, clamp, esc } from '../core/maestro-core.js?v=2026.12.0';
+import { P, svg, clamp, esc } from '../core/maestro-core.js';
+import { CLOSE_P } from './const.js';
 
 export const EQ_FREQS = [60, 170, 310, 600, 1000, 3000, 6000, 12000, 14000, 16000];
 
@@ -63,14 +64,18 @@ export class DspMixin {
           </div>
           <button class="pill" id="eqReset">${t.reset}</button>
           <span class="eq-status" id="eqStatus"></span>
+          ${inline ? '' : `<button class="lx" id="eqX" title="${esc(t.close)}" aria-label="${esc(t.close)}">${svg(CLOSE_P)}</button>`}
         </div>
         <div class="eq-bands"><canvas id="eqGraph"></canvas>
           ${band(-1, 'PRE', this._eq.preamp)}
           ${EQ_FREQS.map((f, i) => band(i, fLabel(f), this._eq.gains[i])).join('')}
         </div>
       </div>`;
-    if (!inline) this._bindClose();
     const $ = (id) => this.shadowRoot.getElementById(id);
+    if (!inline) {
+      this._bindClose();
+      $('eqX').onclick = (e) => { e.stopPropagation(); this._togglePanel('eq'); };
+    }
     $('eqPower').onclick = () => { this._eq.enabled = !this._eq.enabled; this._syncEq(); this._queueSave(); };
     $('eqReset').onclick = () => { this._applyPreset(0); };
     const step = (d) => {

@@ -1,5 +1,5 @@
-import { P, svg, esc } from '../core/maestro-core.js?v=2026.12.0';
-import { SEARCH_P, CLOSE_P, PLUS_P, CHECK_P, QUEUE_SVG, FOLDER_P, BACK_P, PLAY_TYPES, PROV, TABS, bgStyle } from './const.js?v=2026.12.0-e2ce1e8b';
+import { P, svg, esc } from '../core/maestro-core.js';
+import { SEARCH_P, CLOSE_P, PLUS_P, CHECK_P, QUEUE_SVG, FOLDER_P, BACK_P, PLAY_TYPES, PROV, TABS, bgStyle } from './const.js';
 
 export class LibraryMixin {
   _libPanel() { return (this._config.library_inline && this.shadowRoot.getElementById('libInline')) || this._els.panel; }
@@ -14,18 +14,21 @@ export class LibraryMixin {
       ? `<button class="qopen" id="qOpen" title="${esc(t.queue)}">${this._icon('queue', QUEUE_SVG)}<span class="qname">${esc(t.queue)}</span><span class="qcount" id="qCount">${this._queueLen || ''}</span></button>` : '';
     this._libPanel().innerHTML = `
       <div class="libcol">
-        <div class="ltop" id="ltop">
+        <div class="lbar"><div class="ltop" id="ltop">
           <label class="lsearch">${svg(SEARCH_P)}<input id="libSearch" type="search" placeholder="${esc(t.search)}" autocomplete="off" spellcheck="false"><button class="lclear" id="libClear" title="${esc(t.clear)}" hidden>${svg(CLOSE_P)}</button></label>
           ${qBtn}
           ${tabs.map((ty) => `<button class="wtab${ty === this._tab ? ' on' : ''}" data-tab="${esc(ty)}">${esc(this._tabLabel(ty))}</button>`).join('')}
-        </div>
+        </div>${this._config.library_inline ? '' : `<button class="lx" id="libX" title="${esc(t.close)}" aria-label="${esc(t.close)}">${svg(CLOSE_P)}</button>`}</div>
         <div class="crumb" id="libCrumb" hidden><button class="btn xs crumb-back" title="${esc(t.back)}">${svg(BACK_P)}</button><span class="crumb-name"></span></div>
         <div class="tiles" id="libList"></div>
         ${qBtn ? '<div class="qlist" id="qList" hidden></div>' : ''}
         <div class="sfilt" id="libFilt" hidden></div>
         <div class="sres" id="libRes" hidden></div>
       </div>`;
-    if (!this._config.library_inline) this._bindClose();
+    if (!this._config.library_inline) {
+      this._bindClose();
+      this.shadowRoot.getElementById('libX').onclick = (e) => { e.stopPropagation(); this._closeLib(); };
+    }
     this._bindSearch();
     const top = this.shadowRoot.getElementById('ltop');
     const items = [...top.querySelectorAll('.wtab')];

@@ -1,7 +1,7 @@
-import { TAG } from './const.js?v=2026.12.0-e2ce1e8b';
-import { MaestroPlayerCard } from './card.js?v=2026.12.0-e2ce1e8b';
-import { MaestroPlayerBadge } from './badge.js?v=2026.12.0-e2ce1e8b';
-import { MaestroPlayerEditor } from './editor.js?v=2026.12.0-e2ce1e8b';
+import { TAG } from './const.js';
+import { MaestroPlayerCard } from './card.js';
+import { MaestroPlayerBadge } from './badge.js';
+import { MaestroPlayerEditor } from './editor.js';
 
 window.customBadges = window.customBadges || [];
 window.customCards = window.customCards || [];

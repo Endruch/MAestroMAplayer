@@ -1,9 +1,10 @@
-import { P, svg, clamp, esc, THEME_NAMES, THEME_LABELS, DEFAULT_THEME, resolveTheme, openPopup, loadSettings, withSettings } from '../core/maestro-core.js?v=2026.12.0';
-import { TAG, TEXT, hasMedia } from './const.js?v=2026.12.0-e2ce1e8b';
-import { BADGE_STYLE } from './styles.js?v=2026.12.0-e2ce1e8b';
-import { silencePlayer, switchPower, entityOn } from './power.js?v=2026.12.0-e2ce1e8b';
-import { resumeOrRestart } from './ma.js?v=2026.12.0-e2ce1e8b';
-import { MaestroPlayerCard } from './card.js?v=2026.12.0-e2ce1e8b';
+import { P, svg, clamp, esc, THEME_NAMES, THEME_LABELS, DEFAULT_THEME, resolveTheme, openPopup, loadSettings, withSettings } from '../core/maestro-core.js';
+import { TAG, TEXT, hasMedia } from './const.js';
+import { BADGE_STYLE } from './styles.js';
+import { silencePlayer, switchPower, entityOn } from './power.js';
+import { togglePlayback } from './ma.js';
+import { MaestroPlayerCard } from './card.js';
+import { shadeFor } from './tone.js';
 
 export class MaestroPlayerBadge extends HTMLElement {
   constructor() { super(); this.attachShadow({ mode: 'open' }); }
@@ -111,7 +112,7 @@ export class MaestroPlayerBadge extends HTMLElement {
     const call = (svc, data = {}, id = c.entity) => this._hass.callService('media_player', svc, { entity_id: id, ...data });
     this._els.play.onclick = (e) => {
       e.stopPropagation();
-      resumeOrRestart(this._hass, this._src || c.entity).catch((err) => this.dispatchEvent(new CustomEvent('hass-notification', { detail: { message: String(err?.message || err) }, bubbles: true, composed: true })));
+      togglePlayback(this._hass, this._src || c.entity).catch((err) => this.dispatchEvent(new CustomEvent('hass-notification', { detail: { message: String(err?.message || err) }, bubbles: true, composed: true })));
     };
     this._els.next.onclick = (e) => { e.stopPropagation(); call('media_next_track', {}, this._src || c.entity); };
     const open = () => {
@@ -165,8 +166,19 @@ export class MaestroPlayerBadge extends HTMLElement {
       const css = url ? `url("${url.replace(/"/g, '%22')}")` : '';
       e.img.style.backgroundImage = css; e.bg.style.backgroundImage = bgPic ? css : '';
       e.img.innerHTML = url ? '' : svg(P.note);
+      this._applyShade(bgPic ? url : null);
     }
     this._progress();
+  }
+
+  _applyShade(url) {
+    const th = this._theme, c = this._config, b = this._els.b;
+    b.style.setProperty('--mmp-shade-top', th.top);
+    if (!url || c.shade_top !== undefined || c.shade_bottom !== undefined) return;
+    const pic = this._cache.pic;
+    shadeFor(url, th.p.text, th.p.bg, Number(th.top) + 0.25).then((a) => {
+      if (a != null && this._cache.pic === pic && this._els.b === b) b.style.setProperty('--mmp-shade-top', a - 0.25);
+    });
   }
 
   _progress() {

@@ -18,6 +18,9 @@ from homeassistant.helpers import config_validation as cv, entity_registry as er
 from .const import DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
+_STALE_RADIO = 600
+_STALE_TRACK = 3600
+_UNPLAYABLE = "Music Assistant could not start this stream: it may be offline or unavailable in your region"
 _UNSUPPORTED = "This Music Assistant version is not supported by MAestro Player: update MAestro Player"
 
 
@@ -40,6 +43,8 @@ def async_register_player(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_queue_items)
     websocket_api.async_register_command(hass, ws_queue_action)
     websocket_api.async_register_command(hass, ws_play)
+    websocket_api.async_register_command(hass, ws_resume)
+    websocket_api.async_register_command(hass, ws_group)
 
 
 def _check(connection: websocket_api.ActiveConnection, entity_id: str, policy: str) -> None:
@@ -156,14 +161,7 @@ async def ws_queue_get(hass: HomeAssistant, connection, msg: dict[str, Any]) -> 
             "source": _source_name(mass, queue.get("current_item")),
             "queue_id": queue.get("queue_id", queue_id),
             "is_dynamic": bool(queue.get("is_dynamic")),
-            "station": next(
-                (
-                    src.get("uri")
-                    for src in (_plain(x) or {} for x in queue.get("sources") or [])
-                    if src.get("uri") and _val(src.get("media_type")) in ("radio", "playlist")
-                ),
-                None,
-            ) if queue.get("is_dynamic") else None,
+            "station": _station(queue),
             "items": int(queue.get("items") or 0),
             "elapsed_time": queue.get("elapsed_time"),
             "elapsed_time_last_updated": queue.get("elapsed_time_last_updated"),
@@ -172,6 +170,205 @@ async def ws_queue_get(hass: HomeAssistant, connection, msg: dict[str, Any]) -> 
 
     await _run(connection, msg, _do())
 
+
+
+def _station(queue: dict) -> str | None:
+    if not queue.get("is_dynamic"):
+        return None
+    for src in (_plain(x) or {} for x in queue.get("sources") or []):
+        if src.get("uri") and _val(src.get("media_type")) in ("radio", "playlist"):
+            return src["uri"]
+    return None
+
+
+def _members(hass: HomeAssistant, entity_id: str) -> list[str]:
+    state = hass.states.get(entity_id)
+    group = list((state.attributes.get("group_members") if state else None) or [])
+    return group if len(group) > 1 else []
+
+
+async def _service(hass: HomeAssistant, service: str, entity_id: str, domain: str = "media_player", **data: Any) -> None:
+    await hass.services.async_call(domain, service, {"entity_id": entity_id, **data}, blocking=True)
+
+
+async def _reset_stream(mass: Any, player_id: str) -> None:
+    for command in ("player_queues/stop", "player_queues/clear"):
+        try:
+            await mass.send_command(command, queue_id=player_id)
+        except Exception as err:
+            _LOGGER.debug("%s for %s failed: %s", command, player_id, err)
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "maestro_player/player/resume", vol.Required("entity_id"): cv.entity_id}
+)
+@websocket_api.async_response
+async def ws_resume(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    async def _do():
+        entity_id = msg["entity_id"]
+        _check(connection, entity_id, POLICY_CONTROL)
+        mass, player_id = _resolve(hass, entity_id)
+        queue_id = _queue_id(hass, _playing_entity(hass, entity_id), player_id)
+        queue = _plain(await mass.send_command("player_queues/get", queue_id=queue_id)) or {}
+        if _val(queue.get("state")) == "playing":
+            await mass.send_command("player_queues/pause", queue_id=queue_id)
+            for member in _members(hass, entity_id):
+                state = hass.states.get(member)
+                if state and state.state == "playing" and state.attributes.get("active_queue") != queue_id:
+                    await _service(hass, "media_pause", member)
+            return {"action": "pause"}
+        station = _station(queue)
+        index = queue.get("current_index")
+        if index is None and queue.get("items"):
+            return await _restart(mass, queue_id, 0, 0, int(queue.get("items") or 0), station)
+        if not queue.get("items"):
+            if not station:
+                raise HomeAssistantError("Nothing to play")
+            await mass.send_command("player_queues/play_media", queue_id=queue_id, media=station, option="replace")
+            return {"action": "station"}
+        item = _plain(queue.get("current_item")) or {}
+        media = _plain(item.get("media_item")) or {}
+        live = not item.get("duration") or _val(media.get("media_type")) == "radio"
+        updated = float(queue.get("elapsed_time_last_updated") or 0)
+        idle = time.time() - updated if updated else float("inf")
+        if queue.get("is_dynamic") and station and idle > _STALE_RADIO:
+            await mass.send_command("player_queues/play_media", queue_id=queue_id, media=station, option="replace")
+            return {"action": "station"}
+        seek = 0 if live else int(queue.get("elapsed_time") or 0)
+        if not live and idle <= _STALE_TRACK:
+            try:
+                await mass.send_command("player_queues/resume", queue_id=queue_id)
+                return {"action": "resume"}
+            except Exception as err:
+                _LOGGER.debug("Resume of %s failed, restarting the stream: %s", queue_id, err)
+        return await _restart(mass, queue_id, index, seek, int(queue.get("items") or 0), station)
+
+    await _run(connection, msg, _do())
+
+
+async def _restart(mass: Any, queue_id: str, index: int, seek: int, count: int, station: str | None) -> dict:
+    try:
+        await mass.send_command("player_queues/play_index", queue_id=queue_id, index=index, seek_position=seek)
+        return {"action": "restart"}
+    except Exception as err:
+        _LOGGER.warning("Restarting %s at item %s failed: %s", queue_id, index, err)
+        failure = err
+    if station:
+        try:
+            await mass.send_command("player_queues/play_media", queue_id=queue_id, media=station, option="replace")
+            return {"action": "station"}
+        except Exception as err:
+            failure = err
+    for nxt in range(index + 1, min(count, index + 4)):
+        try:
+            await mass.send_command("player_queues/play_index", queue_id=queue_id, index=nxt)
+            return {"action": "skip", "index": nxt}
+        except Exception as err:
+            failure = err
+    raise HomeAssistantError(_UNPLAYABLE) from failure
+
+
+async def _settle(check, timeout: float = 8.0) -> bool:
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if check():
+            return True
+        await asyncio.sleep(0.25)
+    return False
+
+
+async def _detach(hass: HomeAssistant, entity_id: str) -> None:
+    group = _members(hass, entity_id)
+    if not group:
+        return
+    targets = [x for x in group if x != entity_id] if group[0] == entity_id else [entity_id]
+    for target in targets:
+        await _service(hass, "unjoin", target)
+    await _settle(lambda: not _members(hass, entity_id))
+
+
+async def _leave(hass: HomeAssistant, mass: Any, group: list[str], entity_id: str) -> list[str]:
+    rest = [x for x in group if x != entity_id]
+    if entity_id != group[0]:
+        await _service(hass, "unjoin", entity_id)
+        await _settle(lambda: entity_id not in _members(hass, rest[0]))
+        await _reset_stream(mass, _resolve(hass, entity_id)[1])
+        return rest
+    playing = _playing(hass, entity_id)
+    await _detach(hass, entity_id)
+    await _service(
+        hass, "transfer_queue", rest[0], domain="music_assistant", source_player=entity_id, auto_play=playing
+    )
+    if playing:
+        await _settle(lambda: getattr(hass.states.get(rest[0]), "state", None) == "playing")
+    if len(rest) > 1:
+        await _join(hass, rest[0], rest[1:])
+    return rest
+
+
+def _playing(hass: HomeAssistant, entity_id: str) -> bool:
+    state = hass.states.get(entity_id)
+    return bool(state and state.state in ("playing", "buffering"))
+
+
+def _name(hass: HomeAssistant, entity_id: str) -> str:
+    state = hass.states.get(entity_id)
+    return (state.attributes.get("friendly_name") if state else None) or entity_id
+
+
+async def _join(hass: HomeAssistant, leader: str, members: list[str]) -> None:
+    missing = members
+    for attempt in range(3):
+        await _service(hass, "join", leader, group_members=missing)
+        if await _settle(lambda: all(x in _members(hass, leader) for x in members), 4.0):
+            return
+        missing = [x for x in members if x not in _members(hass, leader)]
+        await asyncio.sleep(1.0 + attempt)
+    names = ", ".join(_name(hass, x) for x in missing)
+    raise HomeAssistantError(f"Music Assistant refused to group {names} with {_name(hass, leader)}")
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "maestro_player/player/group",
+        vol.Required("entity_id"): cv.entity_id,
+        vol.Optional("add", default=[]): [cv.entity_id],
+        vol.Optional("remove", default=[]): [cv.entity_id],
+    }
+)
+@websocket_api.async_response
+async def ws_group(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    async def _do():
+        entity_id = msg["entity_id"]
+        for target in {entity_id, *msg["add"], *msg["remove"]}:
+            _check(connection, target, POLICY_CONTROL)
+            _resolve(hass, target)
+        async with hass.data.setdefault(f"{DOMAIN}_group_lock", asyncio.Lock()):
+            return await _regroup(hass, entity_id, msg["add"], msg["remove"])
+
+    await _run(connection, msg, _do())
+
+
+async def _regroup(hass: HomeAssistant, entity_id: str, add_ids: list[str], remove_ids: list[str]) -> dict:
+    mass, _ = _resolve(hass, entity_id)
+    group = _members(hass, entity_id) or [entity_id]
+    for target in remove_ids:
+        if target in group and len(group) > 1:
+            group = await _leave(hass, mass, group, target)
+    add = [x for x in dict.fromkeys(add_ids) if x not in group]
+    if not add:
+        return {"group": group}
+    source = next((x for x in add if _playing(hass, x)), None)
+    if len(group) == 1 and not _playing(hass, group[0]) and source:
+        group = _members(hass, source) or [source]
+        add = [entity_id, *(x for x in add if x not in group)]
+    for target in add:
+        other = _members(hass, target)
+        if other:
+            await _leave(hass, mass, other, target)
+        await _reset_stream(mass, _resolve(hass, target)[1])
+    await _join(hass, group[0], add)
+    return {"group": _members(hass, group[0]) or group}
 
 
 @websocket_api.websocket_command(
@@ -870,6 +1067,23 @@ async def ws_queue_action(hass: HomeAssistant, connection, msg: dict[str, Any]) 
     await _run(connection, msg, _do())
 
 
+async def _play_media(mass: Any, context: Any, queue_id: str, media: Any, option: str | None) -> None:
+    try:
+        from homeassistant.components.music_assistant.helpers import user_from_context
+        from music_assistant_models.enums import QueueOption
+
+        user = user_from_context(context)
+        if user is not None:
+            await mass.player_queues.play_media(
+                queue_id, media=media, option=QueueOption(option) if option else None, user=user
+            )
+            return
+    except (ImportError, AttributeError, TypeError):
+        pass
+    extra = {"option": option} if option else {}
+    await mass.send_command("player_queues/play_media", queue_id=queue_id, media=media, **extra)
+
+
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "maestro_player/player/play",
@@ -885,20 +1099,17 @@ async def ws_play(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
         mass, player_id = _resolve(hass, msg["entity_id"])
         queue_id = _queue_id(hass, _playing_entity(hass, msg["entity_id"]), player_id)
         option = msg.get("option")
+        snapshot = await _snapshot(mass, queue_id) if option in (None, "play", "replace") else None
         try:
-            from homeassistant.components.music_assistant.helpers import user_from_context
-            from music_assistant_models.enums import QueueOption
-
-            user = user_from_context(connection.context(msg))
-            if user is not None:
-                await mass.player_queues.play_media(
-                    queue_id, media=msg["media"], option=QueueOption(option) if option else None, user=user
-                )
-                return {"ok": True}
-        except (ImportError, AttributeError, TypeError):
-            pass
-        extra = {"option": option} if option else {}
-        await mass.send_command("player_queues/play_media", queue_id=queue_id, media=msg["media"], **extra)
+            await _play_media(mass, connection.context(msg), queue_id, msg["media"], option)
+        except Exception as err:
+            if snapshot:
+                await _restore(mass, queue_id, *snapshot)
+            if isinstance(err, HomeAssistantError):
+                raise
+            if "invalid" in str(err).lower():
+                raise HomeAssistantError(_UNPLAYABLE) from err
+            raise
         return {"ok": True}
 
     await _run(connection, msg, _do())
@@ -906,6 +1117,41 @@ async def ws_play(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
 
 def _item_uri(qi: dict[str, Any]) -> str | None:
     return (qi.get("media_item") or {}).get("uri") or qi.get("uri")
+
+
+async def _snapshot(mass: Any, queue_id: str) -> tuple[dict, list[dict]] | None:
+    try:
+        queue = _plain(await mass.send_command("player_queues/get", queue_id=queue_id)) or {}
+        count = int(queue.get("items") or 0)
+        if not count:
+            return None
+        items = [_plain(qi) or {} for qi in await mass.send_command(
+            "player_queues/items", queue_id=queue_id, limit=count + 10, offset=0
+        ) or []]
+        return queue, items
+    except Exception as err:
+        _LOGGER.debug("Could not snapshot queue %s: %s", queue_id, err)
+        return None
+
+
+async def _restore(mass: Any, queue_id: str, queue: dict, items: list[dict]) -> None:
+    uris = [_item_uri(qi) for qi in items if _item_uri(qi)]
+    current = queue.get("current_index")
+    index = current if isinstance(current, int) and current < len(uris) else 0
+    item = _plain(queue.get("current_item")) or {}
+    live = not item.get("duration") or _val((_plain(item.get("media_item")) or {}).get("media_type")) == "radio"
+    try:
+        await mass.send_command("player_queues/clear", queue_id=queue_id)
+        if not uris:
+            return
+        if _val(queue.get("state")) == "playing":
+            await mass.send_command("player_queues/play_media", queue_id=queue_id, media=uris, option="add")
+            seek = 0 if live else int(queue.get("elapsed_time") or 0)
+            await mass.send_command("player_queues/play_index", queue_id=queue_id, index=index, seek_position=seek)
+        else:
+            await mass.send_command("player_queues/play_media", queue_id=queue_id, media=uris[index:], option="add")
+    except Exception as err:
+        _LOGGER.warning("Could not restore queue %s after a failed start: %s", queue_id, err)
 
 
 async def _rebuild_queue(mass: Any, queue_id: str, queue: dict, old: list[dict], new: list[dict]) -> None:

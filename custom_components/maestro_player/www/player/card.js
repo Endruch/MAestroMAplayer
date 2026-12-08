@@ -1,16 +1,17 @@
-import { P, svg, clamp, esc, STYLE_BASE, STYLE_MQ, resolveTheme, loadSettings, withSettings } from '../core/maestro-core.js?v=2026.12.0';
-import { TAG, SPEAKERS_SVG, LIBRARY_SVG, EQ_SVG, TEXT, maSvg, hasMedia, fmt, DEFAULTS } from './const.js?v=2026.12.0-e2ce1e8b';
-import { PLAYER_STYLE } from './styles.js?v=2026.12.0-e2ce1e8b';
-import { MaMixin, resumeOrRestart } from './ma.js?v=2026.12.0-e2ce1e8b';
-import { PowerMixin } from './power.js?v=2026.12.0-e2ce1e8b';
-import { WaveMixin } from './wave.js?v=2026.12.0-e2ce1e8b';
-import { InfoMixin } from './info.js?v=2026.12.0-e2ce1e8b';
-import { LibraryMixin } from './library.js?v=2026.12.0-e2ce1e8b';
-import { QueueMixin } from './queue.js?v=2026.12.0-e2ce1e8b';
-import { SearchMixin } from './search.js?v=2026.12.0-e2ce1e8b';
-import { RoomsMixin } from './rooms.js?v=2026.12.0-e2ce1e8b';
-import { AddMenuMixin } from './menu.js?v=2026.12.0-e2ce1e8b';
-import { EQ_FREQS, DspMixin } from './dsp.js?v=2026.12.0-e2ce1e8b';
+import { P, svg, clamp, esc, STYLE_BASE, STYLE_MQ, resolveTheme, loadSettings, withSettings } from '../core/maestro-core.js';
+import { TAG, SPEAKERS_SVG, LIBRARY_SVG, EQ_SVG, TEXT, maSvg, hasMedia, fmt, DEFAULTS } from './const.js';
+import { PLAYER_STYLE } from './styles.js';
+import { MaMixin, togglePlayback } from './ma.js';
+import { PowerMixin } from './power.js';
+import { WaveMixin } from './wave.js';
+import { InfoMixin } from './info.js';
+import { LibraryMixin } from './library.js';
+import { QueueMixin } from './queue.js';
+import { SearchMixin } from './search.js';
+import { RoomsMixin } from './rooms.js';
+import { AddMenuMixin } from './menu.js';
+import { EQ_FREQS, DspMixin } from './dsp.js';
+import { shadeFor } from './tone.js';
 
 export class MaestroPlayerCard extends HTMLElement {
   constructor() {
@@ -306,7 +307,7 @@ export class MaestroPlayerCard extends HTMLElement {
       const cur = this._shown()?.attributes.repeat || 'off';
       return { repeat: order[(order.indexOf(cur) + 1) % 3] };
     });
-    this._els.play.onclick = () => resumeOrRestart(this._hass, this._lead()).catch((e) => this._notify(String(e?.message || e)));
+    this._els.play.onclick = () => togglePlayback(this._hass, this._lead()).catch((e) => this._notify(String(e?.message || e)));
     this._els.fav.onclick = () => this._toggleFavorite();
     $('nextBtn').onclick = () => this._next();
     if ($('prevBtn')) $('prevBtn').onclick = () => this._call('media_previous_track', {}, this._lead());
@@ -445,9 +446,11 @@ export class MaestroPlayerCard extends HTMLElement {
     const src = this._shown(st);
     const a = src.attributes;
     const own = st.attributes;
-    const active = hasMedia(src);
+    const na = st.state === 'unavailable';
+    const active = !na && hasMedia(src);
     this._active = active;
-    this._text(e.title, active ? (a.media_title || '') : t.nothing);
+    e.card.classList.toggle('na', na);
+    this._text(e.title, active ? (a.media_title || '') : na ? t.unavailable : t.nothing);
     this._text(e.artist, active ? (a.media_artist || a.media_album_name || '') : (own.friendly_name || ''));
     this._watchWave(active && this._config.show_spectrum !== false ? src : null);
 
@@ -464,9 +467,10 @@ export class MaestroPlayerCard extends HTMLElement {
     this._html('repeat', e.repeat, rep === 'one' ? this._icon('repeat_one', maSvg('repeatOne'))
       : this._icon('repeat', maSvg(rep === 'all' ? 'repeat' : 'repeatOff')));
     this._watchFavorite(active ? a.media_content_id : null);
-    this._html('mute', e.muteBtn, own.is_volume_muted ? this._icon('mute', svg(P.mute)) : this._icon('volume', svg(P.volume)));
-    this._label(e.muteBtn, own.is_volume_muted ? t.unmute : t.mute);
-    e.muteBtn.classList.toggle('muted', !!own.is_volume_muted);
+    const muted = this._groupMuted();
+    this._html('mute', e.muteBtn, muted ? this._icon('mute', svg(P.mute)) : this._icon('volume', svg(P.volume)));
+    this._label(e.muteBtn, muted ? t.unmute : t.mute);
+    e.muteBtn.classList.toggle('muted', muted);
     if (this._volFrac == null) this._setSlider(e.vol, clamp(+own.volume_level || 0));
     e.vol.setAttribute('aria-valuenow', String(Math.round(clamp(+own.volume_level || 0) * 100)));
     if (e.rooms) {
@@ -509,8 +513,19 @@ export class MaestroPlayerCard extends HTMLElement {
       this._pic = pic;
       const url = this._url(pic);
       e.bg.style.backgroundImage = url ? `url("${url.replace(/"/g, '%22')}")` : '';
+      this._applyShade(url);
     }
     this._wake();
+  }
+
+  _applyShade(url) {
+    const th = this._theme, c = this._config, card = this._els.card;
+    const set = (t, b) => { card.style.setProperty('--mmp-shade-top', t); card.style.setProperty('--mmp-shade-bottom', b); };
+    if (!url || c.shade_top !== undefined || c.shade_bottom !== undefined) { set(th.top, th.bottom); return; }
+    const pic = this._pic;
+    shadeFor(url, th.p.text, th.p.bg, Number(th.top)).then((a) => {
+      if (this._pic === pic && this._els.card === card) set(a ?? th.top, Math.max(a ?? 0, Number(th.bottom)));
+    });
   }
 
   _isStream(a) { return /:\/\/radio\//.test(a.media_content_id || ''); }
@@ -635,12 +650,19 @@ export class MaestroPlayerCard extends HTMLElement {
     this._els.card.classList.toggle('noskip', !!this._live && !this._dynamic && this._queueLen === 1);
   }
 
-  _muteAll() {
+  _groupIds() {
     const st = this._state();
-    if (!st) return;
-    const mute = !st.attributes.is_volume_muted;
-    const ids = new Set([this._config.entity, ...(st.attributes.group_members || [])]);
-    for (const id of ids) if (this._state(id)) this._call('volume_mute', { is_volume_muted: mute }, id);
+    return [...new Set([this._config.entity, ...(st?.attributes.group_members || [])])].filter((id) => this._state(id));
+  }
+
+  _groupMuted() {
+    const ids = this._groupIds();
+    return ids.length > 0 && ids.every((id) => this._state(id).attributes.is_volume_muted);
+  }
+
+  _muteAll() {
+    const mute = !this._groupMuted();
+    for (const id of this._groupIds()) this._call('volume_mute', { is_volume_muted: mute }, id);
   }
 
   _setMasterVolume(v) {

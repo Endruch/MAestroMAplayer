@@ -1,3 +1,4 @@
+import { hasBackend, playerWS } from './ma.js';
 const OFF = ['off', 'standby', 'unavailable', 'unknown'];
 const SWITCHABLE = ['media_player', 'switch', 'light', 'input_boolean', 'fan'];
 
@@ -12,20 +13,10 @@ export function switchPower(hass, id, on) {
 }
 
 export async function silencePlayer(hass, id) {
-  const call = (svc, data, eid) => hass.callService('media_player', svc, { entity_id: eid, ...data });
-  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const st = hass.states[id];
   const g = st?.attributes.group_members || [];
-  if (g.length > 1 && g[0] !== id) { await call('unjoin', {}, id); return; }
-  if (g.length > 1) {
-    const others = g.filter((x) => x !== id);
-    for (const o of others) await call('unjoin', {}, o);
-    await wait(600);
-    await hass.callService('music_assistant', 'transfer_queue', { entity_id: others[0], source_player: id, auto_play: true });
-    if (others.length > 1) { await wait(1200); await call('join', { group_members: others.slice(1) }, others[0]); }
-    return;
-  }
-  if (st && ['playing', 'buffering'].includes(st.state)) await call('media_pause', {}, id);
+  if (g.length > 1 && hasBackend(hass)) { await playerWS(hass, id, 'group', { remove: [id] }); return; }
+  if (st && ['playing', 'buffering'].includes(st.state)) await hass.callService('media_player', 'media_pause', { entity_id: id });
 }
 
 export class PowerMixin {

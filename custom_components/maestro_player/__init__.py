@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import logging
 from pathlib import Path
 from typing import Any
@@ -34,6 +35,14 @@ LOADER_JS = (
 )
 LOADER_URL = "data:text/javascript;charset=utf-8," + quote(LOADER_JS, safe="")
 CARDS = ("player/maestro-player.js",)
+
+
+def _fingerprint() -> str:
+    digest = hashlib.sha1()
+    for path in sorted(WWW_DIR.rglob("*.js")):
+        stat = path.stat()
+        digest.update(f"{path.relative_to(WWW_DIR)}:{stat.st_mtime_ns}:{stat.st_size}".encode())
+    return digest.hexdigest()[:10]
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
@@ -94,12 +103,10 @@ async def _register_frontend(hass: HomeAssistant) -> None:
     hass.data[f"{DOMAIN}_frontend"] = True
     websocket_api.async_register_command(hass, ws_settings)
     websocket_api.async_register_command(hass, ws_settings_subscribe)
-    await hass.http.async_register_static_paths([StaticPathConfig(WWW_URL, str(WWW_DIR), False)])
-    modules = []
-    for name in CARDS:
-        version = int(await hass.async_add_executor_job(lambda n=name: (WWW_DIR / n).stat().st_mtime))
-        url = f"{WWW_URL}/{name}?v={version}"
-        modules.append(url)
+    base = f"{WWW_URL}/{await hass.async_add_executor_job(_fingerprint)}"
+    await hass.http.async_register_static_paths([StaticPathConfig(base, str(WWW_DIR), True)])
+    modules = [f"{base}/{name}" for name in CARDS]
+    for url in modules:
         frontend.add_extra_js_url(hass, url)
     hass.data[f"{DOMAIN}_modules"] = modules
 

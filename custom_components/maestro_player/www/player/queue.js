@@ -1,5 +1,5 @@
-import { P, svg, esc } from '../core/maestro-core.js?v=2026.12.0';
-import { CLOSE_P, GRIP_P, HEART_P, HEART_OUT_P, fmt, bgStyle } from './const.js?v=2026.12.0-e2ce1e8b';
+import { P, svg, esc } from '../core/maestro-core.js';
+import { CLOSE_P, GRIP_P, HEART_P, HEART_OUT_P, fmt, bgStyle } from './const.js';
 
 const QUEUE_POLL = 10000;
 const PLAYED_KEEP = 300;

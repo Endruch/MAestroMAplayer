@@ -1,5 +1,5 @@
-import { P, svg, esc } from '../core/maestro-core.js?v=2026.12.0';
-import { PLUS_P, CHECK_P, fmt, bgStyle } from './const.js?v=2026.12.0-e2ce1e8b';
+import { P, svg, esc } from '../core/maestro-core.js';
+import { PLUS_P, CHECK_P, fmt, bgStyle } from './const.js';
 
 const SEARCH_DELAY = 350;
 const SEARCH_LIMIT = 25;

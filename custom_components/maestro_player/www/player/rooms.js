@@ -1,6 +1,6 @@
-import { P, svg, clamp, esc } from '../core/maestro-core.js?v=2026.12.0';
-import { hasMedia } from './const.js?v=2026.12.0-e2ce1e8b';
-import { silencePlayer, switchPower } from './power.js?v=2026.12.0-e2ce1e8b';
+import { P, svg, clamp, esc } from '../core/maestro-core.js';
+import { hasMedia } from './const.js';
+import { silencePlayer, switchPower } from './power.js';
 
 export class RoomsMixin {
   _maCandidates(hass = this._hass) {
@@ -40,20 +40,16 @@ export class RoomsMixin {
     return players.some((id) => id !== main && this._state(id)?.state === 'playing');
   }
 
-  async _unlink() {
+  _unlink() {
     const main = this._config.entity;
     const g = this._group(main);
-    try {
-      if (g[0] === main) { for (const id of g.filter((x) => x !== main)) await this._call('unjoin', {}, id); }
-      else await this._call('unjoin', {}, main);
-    } catch (e) {
-      this._notify(String(e?.message || e));
-    }
+    if (!g.length) return null;
+    return this._regroup({ remove: g[0] === main ? g.filter((x) => x !== main) : [main] });
   }
 
-  async _detachMain() {
-    if (!this._group(this._config.entity).length) return;
-    try { await silencePlayer(this._hass, this._config.entity); } catch (e) { this._notify(String(e?.message || e)); }
+  _detachMain() {
+    if (!this._group(this._config.entity).length) return null;
+    return this._regroup({ remove: [this._config.entity] });
   }
 
   _renderRooms() {
@@ -82,9 +78,8 @@ export class RoomsMixin {
       const id = row.dataset.id;
       const link = row.querySelector('.link');
       link.onclick = async () => {
-        if (id === main) { if (this._group(main).length) this._detachMain(); return; }
-        const members = this._state(main)?.attributes.group_members || [];
-        if (members.includes(id)) { this._call('unjoin', {}, id); return; }
+        if (id === main) { this._detachMain(); return; }
+        if (this._group(main).includes(id)) { this._regroup({ remove: [id] }); return; }
         const pe = this._powerFor(id);
         if (pe && !this._entityOn(pe)) {
           row.classList.add('waking');
@@ -92,12 +87,14 @@ export class RoomsMixin {
           row.classList.remove('waking');
           if (!ok) { this._notify(`${this._name(pe)}: ${this._t.noPower}`); return; }
         }
-        Promise.resolve(this._call('join', { group_members: [id] }, main)).catch(() => {});
-        setTimeout(() => {
-          if (!(this._state(main)?.attributes.group_members || []).includes(id)) {
-            this._notify(this._t.cantGroup.replace('{a}', this._name(main)).replace('{b}', this._name(id)));
-          }
-        }, 3000);
+        row.classList.add('waking');
+        const r = await this._regroup({ add: [id] });
+        row.classList.remove('waking');
+        if (r && !this._group(main).includes(id)) {
+          setTimeout(() => {
+            if (!this._group(main).includes(id)) this._notify(this._t.cantGroup.replace('{a}', this._name(main)).replace('{b}', this._name(id)));
+          }, 3000);
+        }
       };
       row.querySelector('.mute').onclick = () => this._call('volume_mute', { is_volume_muted: !this._state(id)?.attributes.is_volume_muted }, id);
       row.querySelector('.rpower').onclick = () => {

@@ -1,5 +1,5 @@
-import { THEME_NAMES, THEME_LABELS, DEFAULT_THEME, resolveTheme } from '../core/maestro-core.js?v=2026.12.0';
-import { TEXT, PROV, ALL_TABS, DEFAULTS, ICON_KEYS } from './const.js?v=2026.12.0-e2ce1e8b';
+import { THEME_NAMES, THEME_LABELS, DEFAULT_THEME, resolveTheme } from '../core/maestro-core.js';
+import { TEXT, PROV, ALL_TABS, DEFAULTS, ICON_KEYS } from './const.js';
 
 export const EDITOR_TEXT = {
   entity: 'Music Assistant player', show_power: 'Power button', power_entity: 'Entity for the power button',

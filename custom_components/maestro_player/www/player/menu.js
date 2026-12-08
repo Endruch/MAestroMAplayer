@@ -1,5 +1,5 @@
-import { svg, esc } from '../core/maestro-core.js?v=2026.12.0';
-import { CHECK_P, NEXT_UP_P, ADD_END_P } from './const.js?v=2026.12.0-e2ce1e8b';
+import { svg, esc } from '../core/maestro-core.js';
+import { CHECK_P, NEXT_UP_P, ADD_END_P } from './const.js';
 
 export class AddMenuMixin {
   _addMenu(btn, uri, done) {

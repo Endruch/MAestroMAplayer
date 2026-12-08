@@ -4,16 +4,9 @@ export const hasBackend = (hass) => !!hass?.config?.components?.includes('maestr
 
 export const playerWS = (hass, entity, type, data = {}) => hass.callWS({ type: WS + type, entity_id: entity, ...data });
 
-export async function resumeOrRestart(hass, entity) {
-  const was = hass.states[entity]?.state;
-  try {
-    await hass.callWS({ type: 'call_service', domain: 'media_player', service: 'media_play_pause', service_data: { entity_id: entity } });
-  } catch (err) {
-    if (was === 'playing' || !hasBackend(hass)) throw err;
-    const q = await playerWS(hass, entity, 'queue/get').catch(() => null);
-    if (!q?.station) throw err;
-    await playerWS(hass, entity, 'play', { media: q.station });
-  }
+export function togglePlayback(hass, entity) {
+  if (hasBackend(hass)) return playerWS(hass, entity, 'resume');
+  return hass.callService('media_player', 'media_play_pause', { entity_id: entity });
 }
 
 export class MaMixin {
@@ -35,6 +28,10 @@ export class MaMixin {
     };
     this._setStation(q?.station || null);
     return !!q?.is_dynamic;
+  }
+
+  _regroup(data) {
+    return this._ws('group', data).catch((e) => { this._notify(String(e?.message || e)); return null; });
   }
 
   _playMedia(media, option) { return this._ws('play', { media, ...(option ? { option } : {}) }); }

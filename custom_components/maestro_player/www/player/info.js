@@ -1,5 +1,5 @@
-import { esc } from '../core/maestro-core.js?v=2026.12.0';
-import { bgStyle } from './const.js?v=2026.12.0-e2ce1e8b';
+import { esc } from '../core/maestro-core.js';
+import { bgStyle } from './const.js';
 
 export function parseLrc(lrc) {
   if (!lrc || typeof lrc !== 'string') return [];
