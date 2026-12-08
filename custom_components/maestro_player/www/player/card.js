@@ -1,4 +1,4 @@
-import { P, svg, clamp, esc, STYLE_BASE, STYLE_MQ, resolveTheme, loadSettings, withSettings } from '../core/maestro-core.js';
+import { P, svg, clamp, esc, STYLE_BASE, STYLE_MQ, resolveTheme } from '../core/maestro-core.js';
 import { TAG, SPEAKERS_SVG, LIBRARY_SVG, EQ_SVG, TEXT, maSvg, hasMedia, fmt, DEFAULTS } from './const.js';
 import { PLAYER_STYLE } from './styles.js';
 import { MaMixin, togglePlayback } from './ma.js';
@@ -39,11 +39,11 @@ export class MaestroPlayerCard extends HTMLElement {
   setConfig(config) {
     if (!config || !config.entity) throw new Error('Please define "entity" (a Music Assistant media_player)');
     this._raw = config;
-    if (this._settingsDone) this._configure();
+    this._configure();
   }
 
   _configure() {
-    const config = withSettings(this._raw, this._settings, 'player');
+    const config = this._raw;
     this._config = { ...DEFAULTS, icons: {}, ...config };
     if (Array.isArray(config.shade)) {
       if (config.shade_top === undefined) this._config.shade_top = config.shade[0];
@@ -101,21 +101,6 @@ export class MaestroPlayerCard extends HTMLElement {
   set hass(hass) {
     const prev = this._hass;
     this._hass = hass;
-    if (!this._settingsReq) {
-      const done = (st) => {
-        if (this._settingsDone) {
-          if (st && JSON.stringify(withSettings(this._raw, st, 'player')) !== JSON.stringify(withSettings(this._raw, this._settings, 'player'))) {
-            this._settings = st; this._configure();
-          }
-          return;
-        }
-        this._settingsDone = true;
-        if (st) this._settings = st;
-        if (this._raw) this._configure();
-      };
-      this._settingsReq = loadSettings(hass, this).then(done);
-      setTimeout(() => done(null), 1500);
-    }
     if (!this._els) return;
     if (!prev || this._panel === 'rooms' || this._changed(prev, hass)) {
       this._update();
@@ -124,13 +109,6 @@ export class MaestroPlayerCard extends HTMLElement {
     this._initInlineDsp();
     this._peekDsp();
     if (this._panel === 'rooms') this._updateRooms();
-  }
-
-  _settingsChanged(st) {
-    if (!this._settingsDone || !this._raw) { this._settings = st; return; }
-    const same = JSON.stringify(withSettings(this._raw, st, 'player')) === JSON.stringify(withSettings(this._raw, this._settings, 'player'));
-    this._settings = st;
-    if (!same) { this._candMemo = null; this._configure(); }
   }
 
   _changed(prev, hass) {

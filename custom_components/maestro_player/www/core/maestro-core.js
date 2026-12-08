@@ -1,4 +1,4 @@
-const VERSION = '2026.12.2';
+const VERSION = '2026.12.3';
 
 const P = {
   play: 'M8,5.14V19.14L19,12.14L8,5.14Z',
@@ -223,43 +223,6 @@ const withAlpha = (c, a) => {
   return c;
 };
 
-const SETTINGS = { p: null, subs: new Set() };
-
-function loadSettings(hass, owner) {
-  if (!hass?.config?.components?.includes('maestro_player')) return Promise.resolve(null);
-  if (owner && typeof WeakRef === 'function') SETTINGS.subs.add(new WeakRef(owner));
-  if (!SETTINGS.p) {
-    SETTINGS.p = new Promise((resolve) => {
-      let first = true;
-      const once = () => hass.callWS({ type: 'maestro_player/settings' }).then((r) => resolve(r?.options || {})).catch(() => resolve(null));
-      const sub = hass.connection?.subscribeMessage?.((r) => {
-        const v = r?.options || {};
-        if (first) { first = false; resolve(v); return; }
-        SETTINGS.p = Promise.resolve(v);
-        for (const ref of SETTINGS.subs) {
-          const card = ref.deref();
-          if (!card) { SETTINGS.subs.delete(ref); continue; }
-          try { card._settingsChanged?.(v); } catch (_) { }
-        }
-      }, { type: 'maestro_player/settings/subscribe' });
-      if (sub) sub.catch(once); else once();
-    });
-  }
-  return SETTINGS.p;
-}
-
-function withSettings(raw, s, kind) {
-  if (!s) return raw;
-  const c = { ...raw };
-  if (kind === 'player') {
-    if (c.theme === undefined && s.player_theme) c.theme = s.player_theme;
-    if (c.power_entity === undefined && c.show_power !== false && s.power?.[c.entity]) c.power_entity = s.power[c.entity];
-    if (!c.players?.length && s.players?.length) c.players = s.players;
-    if (c.show_multiroom === undefined && s.multiroom === false) c.show_multiroom = false;
-  }
-  return c;
-}
-
 console.info(`%c MAESTRO %c v${VERSION} `, `color:${PAL[DEFAULT_THEME].onAccent};background:${PAL[DEFAULT_THEME].accent};font-weight:700`, `color:${PAL[DEFAULT_THEME].text};background:${PAL[DEFAULT_THEME].bg}`);
 
-export { VERSION, P, svg, clamp, esc, STYLE, STYLE_BASE, STYLE_MQ, DEFAULT_VARS, PAL, HUES, MODE_HUE, DEFAULT_THEME, THEME_NAMES, THEME_LABELS, hexRgb, paletteOf, paletteVars, resolveTheme, modeTheme, paletteLook, ensurePopupStyle, openPopup, withAlpha, loadSettings, withSettings };
+export { VERSION, P, svg, clamp, esc, STYLE, STYLE_BASE, STYLE_MQ, DEFAULT_VARS, PAL, HUES, MODE_HUE, DEFAULT_THEME, THEME_NAMES, THEME_LABELS, hexRgb, paletteOf, paletteVars, resolveTheme, modeTheme, paletteLook, ensurePopupStyle, openPopup, withAlpha };

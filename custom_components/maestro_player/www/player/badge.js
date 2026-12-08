@@ -1,4 +1,4 @@
-import { P, svg, clamp, esc, THEME_NAMES, THEME_LABELS, DEFAULT_THEME, resolveTheme, openPopup, loadSettings, withSettings } from '../core/maestro-core.js';
+import { P, svg, clamp, esc, THEME_NAMES, THEME_LABELS, DEFAULT_THEME, resolveTheme, openPopup } from '../core/maestro-core.js';
 import { TAG, TEXT, hasMedia } from './const.js';
 import { BADGE_STYLE } from './styles.js';
 import { silencePlayer, switchPower, entityOn } from './power.js';
@@ -37,11 +37,11 @@ export class MaestroPlayerBadge extends HTMLElement {
   setConfig(config) {
     if (!config?.entity) throw new Error('Please define "entity"');
     this._raw = config;
-    if (this._settingsDone) this._configure();
+    this._configure();
   }
 
   _configure() {
-    this._config = { show_next: true, show_artist: true, show_seek: true, icons: {}, ...withSettings(this._raw, this._settings, 'player') };
+    this._config = { show_next: true, show_artist: true, show_seek: true, icons: {}, ...this._raw };
     this._build();
     if (this._hass) this._update();
   }
@@ -49,16 +49,6 @@ export class MaestroPlayerBadge extends HTMLElement {
   set hass(h) {
     const prev = this._hass;
     this._hass = h;
-    if (!this._settingsReq) {
-      const done = (st) => {
-        if (this._settingsDone) return;
-        this._settingsDone = true;
-        if (st) this._settings = st;
-        if (this._raw) this._configure();
-      };
-      this._settingsReq = loadSettings(h, this).then(done);
-      setTimeout(() => done(null), 1500);
-    }
     if (this._popup) this._popup.card.hass = h;
     if (!this._els) return;
     const c = this._config;
@@ -66,12 +56,6 @@ export class MaestroPlayerBadge extends HTMLElement {
     if (prev && prev.states[c.entity] === h.states[c.entity] && (!lead || prev.states[lead] === h.states[lead])
       && (!c.power_entity || prev.states[c.power_entity] === h.states[c.power_entity])) return;
     this._update();
-  }
-
-  _settingsChanged(st) {
-    const same = JSON.stringify(withSettings(this._raw, st, 'player')) === JSON.stringify(withSettings(this._raw, this._settings, 'player'));
-    this._settings = st;
-    if (!same && this._settingsDone && this._raw) this._configure();
   }
 
   _openPopup() {

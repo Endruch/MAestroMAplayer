@@ -19,10 +19,14 @@ export const EDITOR_TEXT = {
   h_source_tabs: 'Music Assistant sources (Pandora, local files…) can be added, moved and removed here too.',
   players: 'Players you can group with',
   h_power_entity: 'While it is off the player is blurred and only the power button works.',
-  h_players: 'Empty = the players picked in the MAestro integration settings (all Music Assistant players if none are picked there). The button hides by itself while only one player is available.',
+  h_players: 'Empty = all Music Assistant players. The button hides by itself while only one player is available.',
+  room_power: 'Power:',
   h_show_multiroom: 'Off: this card controls only its own player, without the multiroom panel.',
   h_icons: 'Path to an image, e.g. /local/ma-player/play.svg. Empty = built-in icon.',
 };
+
+const ROOM_POWER = 'power__';
+const POWER_DOMAINS = ['media_player', 'switch', 'input_boolean', 'light'];
 
 export class MaestroPlayerEditor extends HTMLElement {
   setConfig(config) { this._config = config; this._render(); this._loadSources(); }
@@ -57,13 +61,29 @@ export class MaestroPlayerEditor extends HTMLElement {
 
   get _l() { return EDITOR_TEXT; }
 
+  _rooms() {
+    const c = this._data || this._config || {};
+    const ents = this._hass?.entities || {};
+    const ids = c.players?.length ? c.players
+      : Object.values(ents).filter((e) => e.platform === 'music_assistant' && e.entity_id.startsWith('media_player.') && !e.hidden).map((e) => e.entity_id);
+    return ids.filter((id) => id !== c.entity);
+  }
+
+  _label(s) {
+    if (s.name.startsWith(ROOM_POWER)) {
+      const id = s.name.slice(ROOM_POWER.length);
+      return `${this._l.room_power} ${this._hass?.states[id]?.attributes.friendly_name || id}`;
+    }
+    return this._l[s.name] || (ICON_KEYS.includes(s.name) ? s.name : undefined) || s.name;
+  }
+
   _schema() {
     const bool = (name) => ({ name, selector: { boolean: {} } });
     const text = (name) => ({ name, selector: { text: {} } });
     return [
       { name: 'entity', required: true, selector: { entity: { filter: [{ integration: 'music_assistant', domain: 'media_player' }] } } },
       { name: 'show_power', selector: { boolean: {} } },
-      ...(this._powerOnInEditor ? [{ name: 'power_entity', required: true, selector: { entity: { filter: [{ domain: ['media_player', 'switch', 'input_boolean', 'light'] }] } } }] : []),
+      ...(this._powerOnInEditor ? [{ name: 'power_entity', required: true, selector: { entity: { filter: [{ domain: POWER_DOMAINS }] } } }] : []),
       { type: 'expandable', name: 'g_buttons', flatten: true, icon: 'mdi:gesture-tap-button', schema: [
         bool('show_previous'), bool('show_eq'), bool('show_source'), bool('show_queue'), bool('show_source_name'),
       ] },
@@ -86,6 +106,7 @@ export class MaestroPlayerEditor extends HTMLElement {
         ...(this._data?.show_multiroom === false ? [] : [
           { name: 'players', selector: { entity: { multiple: true, filter: [{ integration: 'music_assistant', domain: 'media_player' }] } } },
           bool('sync_group_volume'),
+          ...this._rooms().map((id) => ({ name: `${ROOM_POWER}${id}`, selector: { entity: { filter: [{ domain: POWER_DOMAINS }] } } })),
         ]),
       ] },
       { type: 'expandable', name: 'icons', icon: 'mdi:image-edit', schema: ICON_KEYS.map((k) => text(k)) },
@@ -96,7 +117,7 @@ export class MaestroPlayerEditor extends HTMLElement {
     if (!this._hass || !this._config) return;
     if (!this._form) {
       this._form = document.createElement('ha-form');
-      this._form.computeLabel = (s) => this._l[s.name] || (ICON_KEYS.includes(s.name) ? s.name : undefined) || s.name;
+      this._form.computeLabel = (s) => this._label(s);
       this._form.computeHelper = (s) => this._l[`h_${s.name}`] || (s.name === 'icons' ? this._l.h_icons : undefined);
       this._form.addEventListener('value-changed', (e) => this._changed(e.detail.value));
       this.appendChild(this._form);
@@ -104,6 +125,8 @@ export class MaestroPlayerEditor extends HTMLElement {
     const c = this._config;
     const data = { ...DEFAULTS, ...c, icons: { ...(c.icons || {}) } };
     if (!c.source_tabs && c.provider_tabs !== false) data.source_tabs = this._autoTabs();
+    for (const [id, pe] of Object.entries(c.power_entities || {})) data[`${ROOM_POWER}${id}`] = pe;
+    delete data.power_entities;
     data.show_power = c.show_power ?? !!c.power_entity;
     this._powerOnInEditor = data.show_power;
     const th = resolveTheme(c);
@@ -135,6 +158,8 @@ export class MaestroPlayerEditor extends HTMLElement {
         } else { out.shade_top = v; out.shade_bottom = v; }
         continue;
       }
+      if (k.startsWith(ROOM_POWER)) { if (v) (out.power_entities ||= {})[k.slice(ROOM_POWER.length)] = v; continue; }
+      if (k === 'power_entities') continue;
       if (k === 'show_power') { if (v) out.show_power = true; continue; }
       if (k === 'theme') { if (v !== DEFAULT_THEME) out.theme = v; continue; }
       if (k.startsWith('custom_')) continue;
