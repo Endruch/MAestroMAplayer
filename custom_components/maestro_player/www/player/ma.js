@@ -35,4 +35,6 @@ export class MaMixin {
   }
 
   _playMedia(media, option) { return this._ws('play', { media, ...(option ? { option } : {}) }); }
+
+  _playFolder(folder, option) { return this._ws('play', { folder, ...(option ? { option } : {}) }); }
 }

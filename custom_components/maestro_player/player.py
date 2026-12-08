@@ -480,6 +480,7 @@ async def ws_media_info(hass: HomeAssistant, connection, msg: dict[str, Any]) ->
 
 _HIDDEN_PROVIDERS = {"builtin"}
 _BROWSE_LIMIT = 500
+_FOLDER_DEPTH = 6
 _SYNC_TYPES = {"track", "album", "artist", "playlist"}
 _SYNC_COOLDOWN = 120
 _last_sync: dict[str, float] = {}
@@ -1088,7 +1089,8 @@ async def _play_media(mass: Any, context: Any, queue_id: str, media: Any, option
     {
         vol.Required("type"): "maestro_player/player/play",
         vol.Required("entity_id"): cv.entity_id,
-        vol.Required("media"): vol.Any(str, [str]),
+        vol.Exclusive("media", "source"): vol.Any(str, [str]),
+        vol.Exclusive("folder", "source"): str,
         vol.Optional("option"): vol.In(["play", "replace", "next", "replace_next", "add"]),
     }
 )
@@ -1099,9 +1101,12 @@ async def ws_play(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
         mass, player_id = _resolve(hass, msg["entity_id"])
         queue_id = _queue_id(hass, _playing_entity(hass, msg["entity_id"]), player_id)
         option = msg.get("option")
+        media = await _folder_tracks(mass, msg["folder"]) if "folder" in msg else msg.get("media")
+        if not media:
+            raise HomeAssistantError("Nothing to play")
         snapshot = await _snapshot(mass, queue_id) if option in (None, "play", "replace") else None
         try:
-            await _play_media(mass, connection.context(msg), queue_id, msg["media"], option)
+            await _play_media(mass, connection.context(msg), queue_id, media, option)
         except Exception as err:
             if snapshot:
                 await _restore(mass, queue_id, *snapshot)
@@ -1113,6 +1118,30 @@ async def ws_play(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
         return {"ok": True}
 
     await _run(connection, msg, _do())
+
+
+async def _folder_tracks(mass: Any, path: str) -> list[str]:
+    uris: list[str] = []
+    pending = [(path, 0)]
+    while pending and len(uris) < _BROWSE_LIMIT:
+        current, depth = pending.pop(0)
+        try:
+            raw = await mass.send_command("music/browse", path=current)
+        except Exception as err:
+            _LOGGER.debug("Could not browse %s: %s", current, err)
+            continue
+        folders = []
+        for obj in raw or []:
+            obj = _plain(obj) or {}
+            kind = _val(obj.get("media_type"))
+            if kind == "folder":
+                sub = obj.get("path")
+                if depth < _FOLDER_DEPTH and sub and obj.get("name") != ".." and sub != current and sub.startswith(path):
+                    folders.append((sub, depth + 1))
+            elif kind == "track" and obj.get("uri"):
+                uris.append(obj["uri"])
+        pending[:0] = folders
+    return uris[:_BROWSE_LIMIT]
 
 
 def _item_uri(qi: dict[str, Any]) -> str | None:

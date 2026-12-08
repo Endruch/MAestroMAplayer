@@ -1,15 +1,17 @@
 import { svg, esc } from '../core/maestro-core.js';
-import { CHECK_P, NEXT_UP_P, ADD_END_P } from './const.js';
+import { CHECK_P, NEXT_UP_P, ADD_END_P, FOLDER_P } from './const.js';
 
 export class AddMenuMixin {
-  _addMenu(btn, uri, done) {
+  _addMenu(btn, play, done, folder) {
     this._closeAddMenu();
     const card = this._els.card;
     const t = this._t;
     const menu = document.createElement('div');
     menu.className = 'amenu';
     menu.setAttribute('role', 'menu');
-    menu.innerHTML = [['next', NEXT_UP_P, t.playNext], ['add', ADD_END_P, t.addEnd]]
+    const opts = [['next', NEXT_UP_P, t.playNext], ['add', ADD_END_P, t.addEnd]];
+    if (folder) opts.push(['folder', FOLDER_P, t.addFolder]);
+    menu.innerHTML = opts
       .map(([opt, icon, label]) => `<button role="menuitem" data-opt="${opt}">${svg(icon)}<span>${esc(label)}</span></button>`).join('');
     card.appendChild(menu);
     const c = card.getBoundingClientRect(), b = btn.getBoundingClientRect();
@@ -27,7 +29,9 @@ export class AddMenuMixin {
       el.onclick = (ev) => {
         ev.stopPropagation();
         this._closeAddMenu();
-        this._playMedia(uri, el.dataset.opt).then(() => {
+        const opt = el.dataset.opt;
+        const run = opt === 'folder' ? this._playFolder(folder, 'add') : play(opt);
+        run.then(() => {
           btn.classList.add('added');
           btn.title = t.added;
           btn.innerHTML = svg(CHECK_P);

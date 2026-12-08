@@ -179,12 +179,12 @@ export class SearchMixin {
       const add = row.querySelector('.s-add');
       add.onclick = (e) => {
         e.stopPropagation();
-        if (it.uri && !add.classList.contains('added')) this._addMenu(add, it.uri, () => this._added.add(it.uri));
+        if (it.uri && !add.classList.contains('added')) this._addMenu(add, (opt) => this._playMedia(it.uri, opt), () => this._added.add(it.uri));
       };
       row.querySelector('.s-play').onclick = (e) => {
         e.stopPropagation();
         if (!it.uri) return;
-        this._playMedia(it.uri).catch((err) => this._notify(String(err?.message || err)));
+        this._playMedia(it.uri, 'replace').catch((err) => this._notify(String(err?.message || err)));
         this._closeLib();
       };
     });

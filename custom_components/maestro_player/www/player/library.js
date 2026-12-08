@@ -100,6 +100,7 @@ export class LibraryMixin {
     const names = ((this._browseNames ||= {})[tab] ||= ['']);
     const path = stack[stack.length - 1];
     const nav = {
+      path: stack.length > 1 ? path : null,
       open: (it) => { stack.push(it.path); names.push(it.name || ''); this._loadBrowse(tab); },
       back: () => { if (stack.length > 1) { stack.pop(); names.pop(); } this._loadBrowse(tab); },
     };
@@ -217,7 +218,8 @@ export class LibraryMixin {
     const tracks = items.filter((x) => x.media_type === 'track' && x.uri);
     const play = (data) => {
       this._closeLib();
-      if (!data.start_item) { this._playMedia(data.media_id).catch((e) => this._notify(String(e?.message || e))); return; }
+      if (data.folder) { this._playFolder(data.folder, 'replace').catch((e) => this._notify(String(e?.message || e))); return; }
+      if (!data.start_item) { this._playMedia(data.media_id, 'replace').catch((e) => this._notify(String(e?.message || e))); return; }
       const call = (d) => this._hass.callService('music_assistant', 'play_media', { entity_id: this._config.entity, enqueue: 'replace', ...d });
       call(data).catch((e) => {
         const { start_item, ...rest } = data;
@@ -227,11 +229,13 @@ export class LibraryMixin {
     list.querySelectorAll('.tile').forEach((el) => {
       const it = items[+el.dataset.i];
       const fp = el.querySelector('.fplay');
-      if (fp) fp.onclick = (e) => { e.stopPropagation(); if (it.media_type === 'folder') play({ media_id: it.uri }); else el.onclick(); };
+      if (fp) fp.onclick = (e) => { e.stopPropagation(); if (it.media_type === 'folder') play({ folder: it.path }); else el.onclick(); };
       const add = el.querySelector('.tadd');
       if (add) add.onclick = (e) => {
         e.stopPropagation();
-        if (!add.classList.contains('added')) this._addMenu(add, it.uri);
+        if (add.classList.contains('added')) return;
+        if (it.media_type === 'folder') this._addMenu(add, (opt) => this._playFolder(it.path, opt));
+        else this._addMenu(add, (opt) => this._playMedia(it.uri, opt), null, nav?.path);
       };
       el.onclick = () => {
         if (it.media_type === 'folder' && nav) { nav.open(it); return; }

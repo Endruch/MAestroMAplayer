@@ -32,7 +32,7 @@ export const TEXT = {
   nothing: 'Nothing playing', unavailable: 'Player unavailable', sources: 'Sources',
   favorites: 'Favorites', recent: 'Recent', frequent: 'Most played',
   playlist: 'Playlists', album: 'Albums', track: 'Tracks', artist: 'Artists', radio: 'Radio', podcast: 'Podcasts', audiobook: 'Audiobooks',
-  loading: 'Loading…', empty: 'Nothing here yet', error: 'Could not load', back: 'Back', close: 'Close', search: 'Search', clear: 'Clear', searching: 'Searching…', noResults: 'Nothing found', addQueue: 'Add to queue', added: 'Added', playNext: 'Play next', addEnd: 'Add to end of queue', playNow: 'Play now', all: 'All', library: 'Library', queue: 'Queue', queueEmpty: 'The queue is empty', drag: 'Drag to reorder', remove: 'Remove from queue', 
+  loading: 'Loading…', empty: 'Nothing here yet', error: 'Could not load', back: 'Back', close: 'Close', search: 'Search', clear: 'Clear', searching: 'Searching…', noResults: 'Nothing found', addQueue: 'Add to queue', added: 'Added', playNext: 'Play next', addEnd: 'Add to end of queue', addFolder: 'Add whole folder', playNow: 'Play now', all: 'All', library: 'Library', queue: 'Queue', queueEmpty: 'The queue is empty', drag: 'Drag to reorder', remove: 'Remove from queue', 
   one: { artist: 'Artist', album: 'Album', playlist: 'Playlist', radio: 'Radio', podcast: 'Podcast', audiobook: 'Audiobook' }, folder: 'Folder', playFolder: 'Play folder',
   noPlayers: 'No Music Assistant players found', notFound: 'Entity not found',
   noMa: 'Music Assistant is not installed', noMaHint: 'This card needs the Music Assistant integration',
