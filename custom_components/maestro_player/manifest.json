@@ -1,0 +1,23 @@
+{
+  "domain": "maestro_player",
+  "name": "MAestro Player",
+  "after_dependencies": [
+    "music_assistant"
+  ],
+  "codeowners": [
+    "@Endruch"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "frontend",
+    "http",
+    "websocket_api"
+  ],
+  "documentation": "https://github.com/Endruch/MAestroMAplayer",
+  "integration_type": "service",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/Endruch/MAestroMAplayer/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "2026.12.0"
+}
