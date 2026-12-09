@@ -1,5 +1,7 @@
 import { svg, esc } from '../core/maestro-core.js';
 
+export const startOption = (type) => (['radio', 'playlist'].includes(type) ? undefined : 'replace');
+
 export const TAG = 'maestro-player-card';
 
 export const SPEAKERS_SVG = '<svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M11 2h9a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Zm4.5 3.4a1.7 1.7 0 1 0 0 3.4a1.7 1.7 0 1 0 0-3.4Zm0 6a3.9 3.9 0 1 0 0 7.8a3.9 3.9 0 1 0 0-7.8Z"/><circle cx="15.5" cy="15.3" r="1.5"/><path d="M7.5 5H4.5A1.5 1.5 0 0 0 3 6.5v11A1.5 1.5 0 0 0 4.5 19h3v-2H5V7h2.5Z"/></svg>';
@@ -34,7 +36,7 @@ export const TEXT = {
   playlist: 'Playlists', album: 'Albums', track: 'Tracks', artist: 'Artists', radio: 'Radio', podcast: 'Podcasts', audiobook: 'Audiobooks',
   loading: 'Loading…', empty: 'Nothing here yet', error: 'Could not load', back: 'Back', close: 'Close', search: 'Search', clear: 'Clear', searching: 'Searching…', noResults: 'Nothing found', addQueue: 'Add to queue', added: 'Added', playNext: 'Play next', addEnd: 'Add to end of queue', addFolder: 'Add whole folder', playNow: 'Play now', all: 'All', library: 'Library', queue: 'Queue', queueEmpty: 'The queue is empty', drag: 'Drag to reorder', remove: 'Remove from queue', 
   one: { artist: 'Artist', album: 'Album', playlist: 'Playlist', radio: 'Radio', podcast: 'Podcast', audiobook: 'Audiobook' }, folder: 'Folder', playFolder: 'Play folder',
-  noPlayers: 'No Music Assistant players found', playHere: 'Control this room from the card', notFound: 'Entity not found',
+  noPlayers: 'No Music Assistant players found', auto: 'Auto', autoHint: 'Pick the equalizer preset from the genre of each track', playHere: 'Control this room from the card', notFound: 'Entity not found',
   noMa: 'Music Assistant is not installed', noMaHint: 'This card needs the Music Assistant integration',
   reset: 'Reset', custom: 'Custom', on: 'ON', off: 'OFF',
   connecting: 'Connecting to Music Assistant…',

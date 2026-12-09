@@ -11,26 +11,7 @@ export const EQ_Q = EQ_FREQS.map((f, i) => {
   return Math.sqrt(2 ** n) / (2 ** n - 1);
 });
 
-export const EQ_PRESETS = [
-  ['Flat', [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]],
-  ['Classical', [0, 0, 0, 0, 0, 0, -7.2, -7.2, -7.2, -9.6]],
-  ['Club', [0, 0, 8, 5.6, 5.6, 5.6, 3.2, 0, 0, 0]],
-  ['Dance', [9.6, 7.2, 2.4, 0, 0, -5.6, -7.2, -7.2, 0, 0]],
-  ['Full Bass', [9.6, 9.6, 9.6, 5.6, 1.6, -4, -8, -10.4, -11.2, -11.2]],
-  ['Full Bass & Treble', [7.2, 5.6, 0, -7.2, -4.8, 1.6, 8, 11.2, 12, 12]],
-  ['Full Treble', [-9.6, -9.6, -9.6, -4, 2.4, 11.2, 12, 12, 12, 12]],
-  ['Laptop / Headphones', [4.8, 11.2, 5.6, -3.2, -2.4, 1.6, 4.8, 9.6, 12, 12]],
-  ['Large Hall', [10.4, 10.4, 5.6, 5.6, 0, -4.8, -4.8, -4.8, 0, 0]],
-  ['Live', [-4.8, 0, 4, 5.6, 5.6, 5.6, 4, 2.4, 2.4, 2.4]],
-  ['Party', [7.2, 7.2, 0, 0, 0, 0, 0, 0, 7.2, 7.2]],
-  ['Pop', [-1.6, 4.8, 7.2, 8, 5.6, 0, -2.4, -2.4, -1.6, -1.6]],
-  ['Reggae', [0, 0, 0, -5.6, 0, 6.4, 6.4, 0, 0, 0]],
-  ['Rock', [8, 4.8, -5.6, -8, -3.2, 4, 8.8, 11.2, 11.2, 11.2]],
-  ['Ska', [-2.4, -4.8, -4, 0, 4, 5.6, 8.8, 9.6, 11.2, 9.6]],
-  ['Soft', [4.8, 1.6, 0, -2.4, 0, 4, 8, 9.6, 11.2, 12]],
-  ['Soft Rock', [4, 4, 2.4, 0, -4, -5.6, -3.2, 0, 2.4, 8.8]],
-  ['Techno', [8, 5.6, 0, -5.6, -4.8, 0, 8, 9.6, 9.6, 8.8]],
-];
+export const EQ_PRESETS = [];
 
 export const fLabel = (f) => (f >= 1000 ? `${f / 1000}K` : String(f));
 
@@ -40,6 +21,41 @@ export class DspMixin {
   _dspGet() { return this._ws('dsp/get'); }
 
   _dspSave(config) { return this._ws('dsp/save', { config }); }
+
+  async _dspAuto(enabled) {
+    const r = await this._ws('dsp/auto', enabled === undefined ? {} : { enabled });
+    if (!EQ_PRESETS.length && r?.presets?.length) EQ_PRESETS.push(...r.presets);
+    this._renderPresetNames();
+    this._auto = !!r?.enabled;
+    return r;
+  }
+
+  async _setAuto(enabled) {
+    this._auto = enabled;
+    this._syncEq();
+    try {
+      await this._dspAuto(enabled);
+      if (enabled) this._autoTrackChanged();
+    } catch (e) {
+      this._eqStatus(`${this._t.error}: ${e?.message || e}`);
+    }
+  }
+
+  _autoTrackChanged() {
+    if (!this._auto) return;
+    clearTimeout(this._autoT);
+    this._autoT = setTimeout(() => {
+      if (this.shadowRoot.getElementById('eq')) this._loadDsp();
+      else { this._dspPeeked = false; this._peekDsp(); }
+    }, 3500);
+  }
+
+  _renderPresetNames() {
+    const pn = this.shadowRoot.getElementById('pname');
+    if (!pn || pn.childElementCount === EQ_PRESETS.length + 1) return;
+    pn.innerHTML = `${EQ_PRESETS.map(([n], i) => `<span data-v="${i}">${esc(n)}</span>`).join('')}<span data-v="custom">${esc(this._t.custom)}</span>`;
+    this._syncEq();
+  }
 
   _presetIndex() {
     return EQ_PRESETS.findIndex(([, g]) => g.every((v, i) => Math.abs(v - this._eq.gains[i]) < 0.05));
@@ -57,9 +73,10 @@ export class DspMixin {
       <div class="eq" id="eq">
         <div class="eq-bar">
           <button class="pill" id="eqPower"><span class="stack"><span data-v="on">EQ ${t.on}</span><span data-v="off">EQ ${t.off}</span></span></button>
+          <button class="pill" id="eqAuto" title="${esc(t.autoHint)}">${esc(t.auto)}</button>
           <div class="preset">
             <button class="btn xs" id="prePrev"><svg viewBox="0 0 24 24" style="transform:rotate(90deg)"><path d="${P.chevron}"/></svg></button>
-            <span class="pname stack" id="pname">${EQ_PRESETS.map(([n], i) => `<span data-v="${i}">${esc(n)}</span>`).join('')}<span data-v="custom">${esc(t.custom)}</span></span>
+            <span class="pname stack" id="pname"></span>
             <button class="btn xs" id="preNext"><svg viewBox="0 0 24 24" style="transform:rotate(-90deg)"><path d="${P.chevron}"/></svg></button>
           </div>
           <button class="pill" id="eqReset">${t.reset}</button>
@@ -76,10 +93,12 @@ export class DspMixin {
       this._bindClose();
       $('eqX').onclick = (e) => { e.stopPropagation(); this._togglePanel('eq'); };
     }
+    $('eqAuto').onclick = () => this._setAuto(!this._auto);
     $('eqPower').onclick = () => { this._eq.enabled = !this._eq.enabled; this._syncEq(); this._queueSave(); };
     $('eqReset').onclick = () => { this._applyPreset(0); };
     const step = (d) => {
       const cur = this._presetIndex();
+      if (!EQ_PRESETS.length) return;
       const next = cur < 0 ? (d > 0 ? 0 : EQ_PRESETS.length - 1) : (cur + d + EQ_PRESETS.length) % EQ_PRESETS.length;
       this._applyPreset(next);
     };
@@ -96,11 +115,12 @@ export class DspMixin {
       this._drag(vs, setFromFrac, (f) => { setFromFrac(f); this._queueSave(); }, 'y');
       vs.addEventListener('dblclick', () => { if (i < 0) this._eq.preamp = 0; else this._eq.gains[i] = 0; this._syncEq(); this._queueSave(); });
     });
-    this._syncEq();
+    this._renderPresetNames();
     this._loadDsp();
   }
 
   _applyPreset(idx) {
+    if (!EQ_PRESETS[idx]) { this._eq.gains = this._eq.gains.map(() => 0); this._eq.enabled = true; this._syncEq(); this._queueSave(); return; }
     this._eq.gains = EQ_PRESETS[idx][1].slice();
     this._eq.enabled = true;
     this._syncEq();
@@ -116,6 +136,7 @@ export class DspMixin {
     const state = this._eq.enabled ? 'on' : 'off';
     power.querySelectorAll('.stack>span').forEach((x) => x.classList.toggle('on', x.dataset.v === state));
     power.classList.toggle('on', this._eq.enabled);
+    this.shadowRoot.getElementById('eqAuto')?.classList.toggle('on', !!this._auto);
     const pi = this._presetIndex();
     const pn = this.shadowRoot.getElementById('pname');
     pn.querySelectorAll(':scope>span').forEach((x) => x.classList.toggle('on', x.dataset.v === (pi >= 0 ? String(pi) : 'custom')));
@@ -200,7 +221,7 @@ export class DspMixin {
     if (this._dspPeeked || !this._els?.eqBtn || !this._maAvailable()) return;
     this._dspPeeked = true;
     const gen = this._gen;
-    this._dspGet().then((dsp) => {
+    Promise.all([this._dspGet(), this._dspAuto().catch(() => null)]).then(([dsp]) => {
       if (!this._isCurrent(gen) || this._panel === 'eq' || this._config.dsp_inline) return;
       this._applyDsp(dsp);
       this._update();
@@ -212,7 +233,7 @@ export class DspMixin {
     this._eqStatus(t.connecting);
     const gen = this._gen;
     try {
-      const dsp = await this._dspGet();
+      const [dsp] = await Promise.all([this._dspGet(), this._dspAuto().catch(() => null)]);
       if (!this._isCurrent(gen)) return;
       this._applyDsp(dsp);
       this._eqStatus(this._name(this._config.entity));
@@ -223,6 +244,7 @@ export class DspMixin {
   }
 
   _queueSave() {
+    if (this._auto) this._setAuto(false);
     clearTimeout(this._saveT);
     this._saveT = setTimeout(() => { this._saveT = null; this._saveDsp(); }, 2000);
   }

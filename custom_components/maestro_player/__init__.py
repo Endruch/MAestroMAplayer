@@ -15,6 +15,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
+from .auto_dsp import async_setup_auto_dsp
 from .const import DOMAIN
 from .player import async_register_player
 
@@ -51,6 +52,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await _register_frontend(hass)
     async_register_player(hass)
+    await async_setup_auto_dsp(hass)
     await _ensure_loader(hass, True)
     return True
 

@@ -1,5 +1,5 @@
 import { P, svg, esc } from '../core/maestro-core.js';
-import { PLUS_P, CHECK_P, fmt, bgStyle } from './const.js';
+import { PLUS_P, CHECK_P, fmt, bgStyle, startOption } from './const.js';
 
 const SEARCH_DELAY = 350;
 const SEARCH_LIMIT = 25;
@@ -184,7 +184,7 @@ export class SearchMixin {
       row.querySelector('.s-play').onclick = (e) => {
         e.stopPropagation();
         if (!it.uri) return;
-        this._playMedia(it.uri, 'replace').catch((err) => this._notify(String(err?.message || err)));
+        this._playMedia(it.uri, startOption(it.media_type)).catch((err) => this._notify(String(err?.message || err)));
         this._closeLib();
       };
     });

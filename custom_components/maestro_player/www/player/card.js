@@ -83,6 +83,7 @@ export class MaestroPlayerCard extends HTMLElement {
 
   _resetPlayerState() {
     this._gen = (this._gen || 0) + 1;
+    this._auto = false;
     for (const k of ['_waveT', '_infoT', '_dynT', '_dyn2T', '_qtT', '_qChangeT', '_saveT', '_searchT']) clearTimeout(this[k]);
     (this._qBurstT || []).forEach(clearTimeout);
     clearInterval(this._qPoll);
@@ -136,6 +137,8 @@ export class MaestroPlayerCard extends HTMLElement {
       return;
     }
     if (!this._els) return;
+    const e = this._config.entity;
+    if (this._auto && prev && prev.states[e]?.attributes.media_title !== hass.states[e]?.attributes.media_title) this._autoTrackChanged();
     if (!prev || this._panel === 'rooms' || this._changed(prev, hass)) {
       this._update();
       if (prev) this._queueChanged();

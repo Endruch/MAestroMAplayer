@@ -1,5 +1,5 @@
 import { P, svg, esc } from '../core/maestro-core.js';
-import { SEARCH_P, CLOSE_P, PLUS_P, CHECK_P, QUEUE_SVG, FOLDER_P, BACK_P, PLAY_TYPES, PROV, TABS, bgStyle } from './const.js';
+import { SEARCH_P, CLOSE_P, PLUS_P, CHECK_P, QUEUE_SVG, FOLDER_P, BACK_P, PLAY_TYPES, PROV, TABS, bgStyle, startOption } from './const.js';
 
 export class LibraryMixin {
   _libPanel() { return (this._config.library_inline && this.shadowRoot.getElementById('libInline')) || this._els.panel; }
@@ -219,7 +219,7 @@ export class LibraryMixin {
     const play = (data) => {
       this._closeLib();
       if (data.folder) { this._playFolder(data.folder, 'replace').catch((e) => this._notify(String(e?.message || e))); return; }
-      if (!data.start_item) { this._playMedia(data.media_id, 'replace').catch((e) => this._notify(String(e?.message || e))); return; }
+      if (!data.start_item) { this._playMedia(data.media_id, startOption(data.media_type)).catch((e) => this._notify(String(e?.message || e))); return; }
       const call = (d) => this._hass.callService('music_assistant', 'play_media', { entity_id: this._config.entity, enqueue: 'replace', ...d });
       call(data).catch((e) => {
         const { start_item, ...rest } = data;
