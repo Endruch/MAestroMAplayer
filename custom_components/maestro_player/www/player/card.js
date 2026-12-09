@@ -38,6 +38,7 @@ export class MaestroPlayerCard extends HTMLElement {
 
   setConfig(config) {
     if (!config || !config.entity) throw new Error('Please define "entity" (a Music Assistant media_player)');
+    if (this._raw?.entity !== config.entity) this._target = undefined;
     this._raw = config;
     this._configure();
   }
@@ -45,11 +46,15 @@ export class MaestroPlayerCard extends HTMLElement {
   _targetKey() { return `maestro-player-target:${this._raw.entity}`; }
 
   _savedTarget() {
+    if (this._target !== undefined) return this._target;
     try { return localStorage.getItem(this._targetKey()); } catch (_) { return null; }
   }
 
   _selectPlayer(id) {
-    if (!id || id === this._config.entity) return;
+    if (!id) return;
+    const next = id === this._raw.entity ? null : id;
+    if (id === this._config.entity && next === (this._savedTarget() || null)) return;
+    this._target = next;
     try {
       if (id === this._raw.entity) localStorage.removeItem(this._targetKey());
       else localStorage.setItem(this._targetKey(), id);
@@ -60,6 +65,7 @@ export class MaestroPlayerCard extends HTMLElement {
   }
 
   _configure() {
+    this._flushDsp();
     const config = this._raw;
     const home = config.entity;
     const saved = this._savedTarget();
@@ -90,7 +96,7 @@ export class MaestroPlayerCard extends HTMLElement {
     Object.assign(this, {
       _entry: null, _saveT: null,
       _libCache: {}, _browseStack: {}, _browseNames: {}, _syncTries: {}, _searchCache: {}, _srcList: null, _providers: undefined, _added: new Set(),
-      _queue: null, _queueLen: 0, _qPos: null, _qTok: (this._qTok || 0) + 1, _searchTok: (this._searchTok || 0) + 1,
+      _queue: null, _queueLen: 0, _qPos: null, _qTok: (this._qTok || 0) + 1, _searchTok: (this._searchTok || 0) + 1, _srcSel: undefined,
       _station: null, _favUri: undefined, _fav: null, _favPlaying: null,
       _info: null, _infoUri: null, _infoLoading: false,
       _dsp: null, _dspSig: null, _eq: { enabled: true, preamp: 0, gains: EQ_FREQS.map(() => 0) },
@@ -174,13 +180,15 @@ export class MaestroPlayerCard extends HTMLElement {
       });
     }
     this._rs?.observe(this);
+    if (this._els && this._queueShown()) { this._loadQueue(); this._startQueuePoll(); }
     this._wake();
   }
 
   disconnectedCallback() {
     this._sleep();
     for (const k of ['_waveT', '_infoT', '_dynT', '_dyn2T', '_qtT', '_wheelT', '_seekT', '_volT', '_pwT']) clearTimeout(this[k]);
-    if (this._saveT) { clearTimeout(this._saveT); this._saveT = null; this._saveDsp(); }
+    this._flushDsp();
+    this._closeAddMenu();
     this._waveKey = undefined; this._favUri = undefined; this._infoUri = undefined; this._dynKey = null;
     this._io?.disconnect();
     this._rs?.disconnect();
@@ -301,6 +309,7 @@ export class MaestroPlayerCard extends HTMLElement {
     };
     this._cache = {};
     this._pic = undefined;
+    this._lastPos = this._lastFrac = undefined;
     this._panel = null;
     this._inlineDone = false;
     this._libInlineDone = false;

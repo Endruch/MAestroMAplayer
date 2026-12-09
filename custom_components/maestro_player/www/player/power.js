@@ -19,6 +19,11 @@ export async function silencePlayer(hass, id) {
   if (st && ['playing', 'buffering'].includes(st.state)) await hass.callService('media_player', 'media_pause', { entity_id: id });
 }
 
+export function powerDown(hass, id, pe, onError = () => {}) {
+  const limit = new Promise((r) => setTimeout(r, 3000));
+  return Promise.race([silencePlayer(hass, id).catch(onError), limit]).then(() => switchPower(hass, pe, false));
+}
+
 export class PowerMixin {
   _placeRoomsOff() {
     const e = this._els;
@@ -55,8 +60,8 @@ export class PowerMixin {
 
   _togglePower() {
     const turnOn = !this._powerOn();
-    if (!turnOn) silencePlayer(this._hass, this._config.entity).catch((e) => this._notify(String(e?.message || e)));
-    switchPower(this._hass, this._config.power_entity, turnOn);
+    if (turnOn) switchPower(this._hass, this._config.power_entity, true);
+    else powerDown(this._hass, this._config.entity, this._config.power_entity, (e) => this._notify(String(e?.message || e)));
     this._pwPending = turnOn;
     clearTimeout(this._pwT);
     this._pwT = setTimeout(() => { this._pwPending = null; this._updatePower(); }, 20000);

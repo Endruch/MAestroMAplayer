@@ -23,21 +23,24 @@ export class DspMixin {
   _dspSave(config) { return this._ws('dsp/save', { config }); }
 
   async _dspAuto(enabled) {
+    const gen = this._gen;
     const r = await this._ws('dsp/auto', enabled === undefined ? {} : { enabled });
     if (!EQ_PRESETS.length && r?.presets?.length) EQ_PRESETS.push(...r.presets);
+    if (!this._isCurrent(gen)) return r;
     this._renderPresetNames();
     this._auto = !!r?.enabled;
     return r;
   }
 
   async _setAuto(enabled) {
+    const gen = this._gen;
     this._auto = enabled;
     this._syncEq();
     try {
       await this._dspAuto(enabled);
       if (enabled) this._autoTrackChanged();
     } catch (e) {
-      this._eqStatus(`${this._t.error}: ${e?.message || e}`);
+      if (this._isCurrent(gen)) this._eqStatus(`${this._t.error}: ${e?.message || e}`);
     }
   }
 
@@ -249,6 +252,13 @@ export class DspMixin {
     this._saveT = setTimeout(() => { this._saveT = null; this._saveDsp(); }, 2000);
   }
 
+  _flushDsp() {
+    if (!this._saveT) return;
+    clearTimeout(this._saveT);
+    this._saveT = null;
+    this._saveDsp();
+  }
+
   _dspConfig() {
     const base = this._dsp || {};
     const filters = base.filters || [];
@@ -276,14 +286,16 @@ export class DspMixin {
     const config = this._dspConfig();
     const sig = JSON.stringify(config);
     if (sig === this._dspSig) return;
+    const gen = this._gen;
     this._eqStatus(t.applying);
     try {
       await this._dspSave(config);
+      if (!this._isCurrent(gen)) return;
       this._dsp = config;
       this._dspSig = sig;
       this._eqStatus(this._name(this._config.entity));
     } catch (e) {
-      this._eqStatus(`${t.error}: ${e?.message || e}`);
+      if (this._isCurrent(gen)) this._eqStatus(`${t.error}: ${e?.message || e}`);
     }
   }
 }

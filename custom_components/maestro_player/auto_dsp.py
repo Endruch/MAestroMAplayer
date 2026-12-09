@@ -12,6 +12,7 @@ from homeassistant.auth.permissions.const import POLICY_CONTROL, POLICY_READ
 from homeassistant.components import websocket_api
 from homeassistant.const import EVENT_STATE_CHANGED
 from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.storage import Store
 
@@ -114,13 +115,23 @@ class AutoDsp:
         self.store: Store[dict[str, Any]] = Store(hass, 1, _DATA)
         self.players: dict[str, str] = {}
         self.pending: dict[str, asyncio.TimerHandle] = {}
+        self.tasks: dict[str, asyncio.Task] = {}
+        self.unsub: Any = None
 
     async def load(self) -> None:
         data = await self.store.async_load() or {}
         self.players = {k: str(v or "") for k, v in (data.get("players") or {}).items()}
-        self.hass.bus.async_listen(EVENT_STATE_CHANGED, self._changed)
+        self.unsub = self.hass.bus.async_listen(EVENT_STATE_CHANGED, self._changed)
         for entity_id in self.players:
             self.schedule(entity_id)
+
+    @callback
+    def unload(self) -> None:
+        if self.unsub:
+            self.unsub()
+            self.unsub = None
+        for entity_id in list(self.pending) + list(self.tasks):
+            self.cancel(entity_id)
 
     def save(self) -> None:
         self.store.async_delay_save(lambda: {"players": self.players}, 2)
@@ -139,31 +150,51 @@ class AutoDsp:
         self.schedule(entity_id)
 
     @callback
-    def schedule(self, entity_id: str) -> None:
+    def cancel(self, entity_id: str) -> None:
         if handle := self.pending.pop(entity_id, None):
             handle.cancel()
-        self.pending[entity_id] = self.hass.loop.call_later(
-            _DELAY, lambda: self.hass.async_create_task(self.apply(entity_id))
-        )
+        if task := self.tasks.pop(entity_id, None):
+            task.cancel()
+
+    @callback
+    def schedule(self, entity_id: str) -> None:
+        self.cancel(entity_id)
+        self.pending[entity_id] = self.hass.loop.call_later(_DELAY, self._start, entity_id)
+
+    @callback
+    def _start(self, entity_id: str) -> None:
+        self.pending.pop(entity_id, None)
+        self.tasks[entity_id] = self.hass.async_create_task(self.apply(entity_id))
 
     async def apply(self, entity_id: str) -> None:
-        self.pending.pop(entity_id, None)
+        try:
+            await self._apply(entity_id)
+        finally:
+            if self.tasks.get(entity_id) is asyncio.current_task():
+                self.tasks.pop(entity_id, None)
+
+    async def _apply(self, entity_id: str) -> None:
         if entity_id not in self.players:
             return
         try:
             mass, player_id = _resolve(self.hass, entity_id)
-        except Exception:
+        except HomeAssistantError:
             return
-        preset = preset_for(await _genres(mass, _playing_uri(self.hass, entity_id)))
+        uri = _playing_uri(self.hass, entity_id)
+        preset = preset_for(await _genres(mass, uri))
+        if entity_id not in self.players or _playing_uri(self.hass, entity_id) != uri:
+            return
         try:
             current = _plain(await mass.send_command("config/players/dsp/get", player_id=player_id)) or {}
             config = with_preset(current, PRESETS[preset])
+            if entity_id not in self.players:
+                return
             if config != current:
                 await mass.send_command("config/players/dsp/save", player_id=player_id, config=config)
         except Exception as err:
             _LOGGER.warning("Could not apply the %s preset to %s: %s", preset, entity_id, err)
             return
-        if self.players.get(entity_id) != preset:
+        if entity_id in self.players and self.players[entity_id] != preset:
             self.players[entity_id] = preset
             self.save()
 
@@ -174,8 +205,7 @@ class AutoDsp:
                 self.schedule(entity_id)
             else:
                 self.players.pop(entity_id, None)
-                if handle := self.pending.pop(entity_id, None):
-                    handle.cancel()
+                self.cancel(entity_id)
         self.save()
 
 
@@ -200,7 +230,15 @@ async def async_setup_auto_dsp(hass: HomeAssistant) -> None:
         return
     auto = hass.data[_DATA] = AutoDsp(hass)
     await auto.load()
-    websocket_api.async_register_command(hass, ws_dsp_auto)
+    if not hass.data.get(f"{_DATA}_ws"):
+        hass.data[f"{_DATA}_ws"] = True
+        websocket_api.async_register_command(hass, ws_dsp_auto)
+
+
+@callback
+def async_unload_auto_dsp(hass: HomeAssistant) -> None:
+    if auto := hass.data.pop(_DATA, None):
+        auto.unload()
 
 
 @websocket_api.websocket_command(
@@ -214,7 +252,9 @@ async def async_setup_auto_dsp(hass: HomeAssistant) -> None:
 async def ws_dsp_auto(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     async def _do():
         entity_id = msg["entity_id"]
-        auto: AutoDsp = hass.data[_DATA]
+        auto: AutoDsp | None = hass.data.get(_DATA)
+        if auto is None:
+            raise HomeAssistantError("MAestro Player is not loaded")
         _check(connection, entity_id, POLICY_READ)
         if "enabled" in msg:
             targets = [entity_id, *(m for m in _members(hass, entity_id) if m != entity_id)]

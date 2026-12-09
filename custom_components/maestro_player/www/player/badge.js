@@ -1,7 +1,7 @@
 import { P, svg, clamp, esc, THEME_NAMES, THEME_LABELS, DEFAULT_THEME, resolveTheme, openPopup } from '../core/maestro-core.js';
 import { TAG, TEXT, hasMedia } from './const.js';
 import { BADGE_STYLE } from './styles.js';
-import { silencePlayer, switchPower, entityOn } from './power.js';
+import { powerDown, switchPower, entityOn } from './power.js';
 import { togglePlayback } from './ma.js';
 import { MaestroPlayerCard } from './card.js';
 import { shadeFor } from './tone.js';
@@ -108,8 +108,8 @@ export class MaestroPlayerBadge extends HTMLElement {
     if (this._els.power) this._els.power.onclick = (ev) => {
       ev.stopPropagation();
       const on = this._powerOn();
-      if (on) silencePlayer(this._hass, c.entity).catch(() => {});
-      switchPower(this._hass, c.power_entity, !on);
+      if (on) powerDown(this._hass, c.entity, c.power_entity);
+      else switchPower(this._hass, c.power_entity, true);
       this._pending = !on; clearTimeout(this._pT);
       this._pT = setTimeout(() => { this._pending = null; this._update(); }, 20000);
       this._update();

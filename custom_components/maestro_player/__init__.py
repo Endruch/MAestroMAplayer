@@ -15,7 +15,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
-from .auto_dsp import async_setup_auto_dsp
+from .auto_dsp import async_setup_auto_dsp, async_unload_auto_dsp
 from .const import DOMAIN
 from .player import async_register_player
 
@@ -105,6 +105,7 @@ async def _register_frontend(hass: HomeAssistant) -> None:
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    async_unload_auto_dsp(hass)
     return True
 
 

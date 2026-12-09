@@ -74,7 +74,7 @@ export class LibraryMixin {
     const listed = this._config.source_tabs || [];
     const have = new Set((this._providers || []).map((p) => PROV + p.instance_id));
     const tabs = listed.filter((x) => TABS[x] || have.has(x));
-    if (!listed.some((x) => x.startsWith(PROV)) && this._config.provider_tabs !== false) {
+    if (!Array.isArray(this._raw?.source_tabs) && this._config.provider_tabs !== false) {
       for (const id of have) if (!tabs.includes(id)) tabs.push(id);
     }
     return tabs;
@@ -172,6 +172,7 @@ export class LibraryMixin {
   }
 
   async _loadLib(tab) {
+    if (!tab) { this._crumb(null); this.shadowRoot.getElementById('libList').innerHTML = ''; return; }
     if (tab.startsWith(PROV)) return this._loadBrowse(tab);
     this._crumb(null);
     const list = this.shadowRoot.getElementById('libList');

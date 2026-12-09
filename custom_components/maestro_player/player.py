@@ -352,7 +352,8 @@ async def _join(hass: HomeAssistant, leader: str, members: list[str]) -> None:
 async def ws_group(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     async def _do():
         entity_id = msg["entity_id"]
-        for target in {entity_id, *msg["add"], *msg["remove"]}:
+        named = {entity_id, *msg["add"], *msg["remove"]}
+        for target in named | {m for x in named for m in _members(hass, x)}:
             _check(connection, target, POLICY_CONTROL)
             _resolve(hass, target)
         async with hass.data.setdefault(f"{DOMAIN}_group_lock", asyncio.Lock()):
@@ -896,9 +897,8 @@ def _mark_seen(hass: HomeAssistant, queue_id: str, raw: list[dict[str, Any]]) ->
     seen = store.setdefault(queue_id, {})
     now = time.time()
     for qi in raw:
-        uri = (qi.get("media_item") or {}).get("uri")
-        if uri:
-            seen.setdefault(uri, now)
+        if key := qi.get("queue_item_id"):
+            seen.setdefault(key, now)
     if len(seen) > 2000:
         for key in sorted(seen, key=seen.get)[: len(seen) - 2000]:
             del seen[key]
@@ -1000,8 +1000,8 @@ async def ws_queue_items(hass: HomeAssistant, connection, msg: dict[str, Any]) -
                 row["image"] = _queue_image(mass, qi)
             if (ended_at := ended.get(qi.get("queue_item_id"))) is not None:
                 row["ended_at"] = ended_at
-            if dynamic and media and _expires(media) and media.get("uri") in seen:
-                row["expires_at"] = seen[media["uri"]] + _STREAM_TTL
+            if dynamic and media and _expires(media) and qi.get("queue_item_id") in seen:
+                row["expires_at"] = seen[qi["queue_item_id"]] + _STREAM_TTL
             items.append(row)
         stream = None
         details = (queue.get("current_item") or {}).get("streamdetails") or {}

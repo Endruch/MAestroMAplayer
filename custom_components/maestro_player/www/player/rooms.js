@@ -1,11 +1,12 @@
 import { P, svg, clamp, esc } from '../core/maestro-core.js';
 import { hasMedia } from './const.js';
-import { silencePlayer, switchPower } from './power.js';
+import { powerDown, switchPower } from './power.js';
 
 export class RoomsMixin {
   _maCandidates(hass = this._hass) {
     const main = this._config.entity;
-    if (Array.isArray(this._config.players)) return [main, ...this._config.players.filter((id) => id !== main)];
+    const list = this._config.players;
+    if (Array.isArray(list) && list.length) return [main, ...new Set([this._raw.entity, ...list])].filter((id, i) => i === 0 || id !== main);
     const states = hass.states, ents = hass.entities || {};
     const keyN = Object.keys(states).length;
     const m = this._candMemo;
@@ -25,7 +26,7 @@ export class RoomsMixin {
   _maPlayers() {
     const main = this._config.entity;
     const ids = this._maCandidates();
-    if (Array.isArray(this._config.players)) return ids.filter((id) => this._state(id));
+    if (Array.isArray(this._config.players) && this._config.players.length) return ids.filter((id) => this._state(id));
     return ids.filter((id) => this._state(id) && (id === main || !['unavailable', 'unknown'].includes(this._state(id).state)));
   }
 
@@ -106,8 +107,8 @@ export class RoomsMixin {
         const pe = this._powerFor(id);
         if (!pe) return;
         const on = this._entityOn(pe);
-        if (on) silencePlayer(this._hass, id).catch((e) => this._notify(String(e?.message || e)));
-        switchPower(this._hass, pe, !on);
+        if (on) powerDown(this._hass, id, pe, (e) => this._notify(String(e?.message || e)));
+        else switchPower(this._hass, pe, true);
       };
       const sl = row.querySelector('.slider.vol');
       const pct = row.querySelector('.pct');

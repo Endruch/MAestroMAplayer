@@ -135,8 +135,8 @@ export class SearchMixin {
     this._setSearching(true);
     const key = this._searchKey(q);
     const cache = (this._searchCache ||= {});
-    if (cache[key]) { this._renderResults(cache[key]); return; }
     const token = (this._searchTok = (this._searchTok || 0) + 1);
+    if (cache[key]) { this._renderResults(cache[key]); return; }
     this._searchMsg(this._t.searching);
     const sel = this._filterSel();
     try {
