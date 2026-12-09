@@ -6,13 +6,12 @@
 
 <p align="center">
   <a href="https://github.com/hacs/integration"><img src="https://img.shields.io/badge/HACS-Custom-41BDF5?style=for-the-badge&logo=homeassistantcommunitystore&logoColor=white" alt="HACS Custom"></a>
-  <a href="https://github.com/Endruch/MAestroMAplayer/releases"><img src="https://img.shields.io/github/v/release/Endruch/MAestroMAplayer?style=for-the-badge&color=A8B9AF" alt="Release"></a>
   <img src="https://img.shields.io/badge/Home%20Assistant-2024.8%2B-18BCF2?style=for-the-badge&logo=homeassistant&logoColor=white" alt="Home Assistant 2024.8+">
   <a href="https://music-assistant.io"><img src="https://img.shields.io/badge/Music%20Assistant-required-6E56CF?style=for-the-badge" alt="Music Assistant"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/Endruch/MAestroMAplayer?style=for-the-badge&color=C3B1D5" alt="License"></a>
 </p>
 
-<p align="center"><img src="docs/images/player.png" alt="MAestro Player"></p>
+<p align="center"><img src="docs/images/badge-popup.png" width="460" alt="MAestro Player"></p>
 
 MAestro Player is one card that controls every Music Assistant player in your home. It plays and queues music from your library, groups rooms and sets the volume of each one, shows lyrics and the track waveform, runs Music Assistant's 10-band equalizer with automatic presets by genre, and turns your amplifier or receiver on and off. A compact badge version fits into the dashboard header.
 
@@ -181,9 +180,7 @@ Every button icon can be replaced with your own image in **Custom icons**.
 
 <p align="center"><img src="docs/images/badge.png" width="274" alt="Badge"></p>
 
-A tiny pill player for the dashboard header: artwork, title, artist, a progress line, play/pause and next. Tap it to open the full player in a popup, with the DSP, library and queue sections right under the player.
-
-<p align="center"><img src="docs/images/badge-popup.png" width="420" alt="Badge popup player"></p>
+A tiny pill player for the dashboard header: artwork, title, artist, a progress line, play/pause and next. Tap it to open the full player in a popup, with the DSP, library and queue sections right under the player, as in the screenshot at the top of this page.
 
 | Setting | Description |
 |---|---|
