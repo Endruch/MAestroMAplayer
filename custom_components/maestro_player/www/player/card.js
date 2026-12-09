@@ -42,9 +42,34 @@ export class MaestroPlayerCard extends HTMLElement {
     this._configure();
   }
 
+  _targetKey() { return `maestro-player-target:${this._raw.entity}`; }
+
+  _savedTarget() {
+    try { return localStorage.getItem(this._targetKey()); } catch (_) { return null; }
+  }
+
+  _selectPlayer(id) {
+    if (!id || id === this._config.entity) return;
+    try {
+      if (id === this._raw.entity) localStorage.removeItem(this._targetKey());
+      else localStorage.setItem(this._targetKey(), id);
+    } catch (_) {}
+    const rooms = this._panel === 'rooms';
+    this._configure();
+    if (rooms && this._panel !== 'rooms') this._togglePanel('rooms');
+  }
+
   _configure() {
     const config = this._raw;
-    this._config = { ...DEFAULTS, icons: {}, ...config };
+    const home = config.entity;
+    const saved = this._savedTarget();
+    const active = saved && (!this._hass || this._usable(saved)) ? saved : home;
+    const power = { ...(config.power_entities || {}), ...(config.power_entity ? { [home]: config.power_entity } : {}) };
+    this._config = { ...DEFAULTS, icons: {}, ...config, entity: active, power_entities: power };
+    if (active !== home) {
+      if (power[active]) this._config.power_entity = power[active];
+      else delete this._config.power_entity;
+    }
     if (Array.isArray(config.shade)) {
       if (config.shade_top === undefined) this._config.shade_top = config.shade[0];
       if (config.shade_bottom === undefined) this._config.shade_bottom = config.shade[1];
@@ -98,9 +123,18 @@ export class MaestroPlayerCard extends HTMLElement {
     }
   }
 
+  _usable(id) {
+    const st = this._hass?.states[id];
+    return !!st && st.state !== 'unavailable';
+  }
+
   set hass(hass) {
     const prev = this._hass;
     this._hass = hass;
+    if (this._config && this._config.entity !== this._raw.entity && !this._usable(this._config.entity) && hass.states[this._raw.entity]) {
+      this._configure();
+      return;
+    }
     if (!this._els) return;
     if (!prev || this._panel === 'rooms' || this._changed(prev, hass)) {
       this._update();

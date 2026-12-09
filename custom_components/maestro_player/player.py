@@ -138,9 +138,21 @@ async def ws_dsp_get(hass: HomeAssistant, connection, msg: dict[str, Any]) -> No
 @websocket_api.async_response
 async def ws_dsp_save(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     async def _do():
-        _check(connection, msg["entity_id"], POLICY_CONTROL)
-        mass, player_id = _resolve(hass, msg["entity_id"])
-        return await mass.send_command("config/players/dsp/save", player_id=player_id, config=msg["config"])
+        entity_id = msg["entity_id"]
+        targets = [entity_id, *(m for m in _members(hass, entity_id) if m != entity_id)]
+        for target in targets:
+            _check(connection, target, POLICY_CONTROL)
+        resolved = [_resolve(hass, target) for target in targets]
+        results = await asyncio.gather(
+            *(mass.send_command("config/players/dsp/save", player_id=pid, config=msg["config"]) for mass, pid in resolved),
+            return_exceptions=True,
+        )
+        if isinstance(results[0], Exception):
+            raise results[0]
+        for target, result in zip(targets[1:], results[1:]):
+            if isinstance(result, Exception):
+                _LOGGER.warning("Could not apply DSP to %s: %s", target, result)
+        return results[0]
 
     await _run(connection, msg, _do())
 

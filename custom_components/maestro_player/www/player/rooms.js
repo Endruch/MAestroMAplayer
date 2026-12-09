@@ -61,7 +61,7 @@ export class RoomsMixin {
         <div class="room" data-id="${esc(id)}">
           <div class="rline">
             ${id === main ? `<button class="btn xs link main">${svg(P.star)}</button>` : `<button class="btn xs link">${svg(P.link)}</button>`}
-            <span class="room-name">${esc(this._name(id))}</span>
+            <span class="room-name${id === main ? '' : ' pick'}" ${id === main ? '' : `role="button" tabindex="0" title="${esc(t.playHere)}"`}>${esc(this._name(id))}</span>
             <button class="btn xs mute"></button>
             <div class="slider vol"><div class="rail"><div class="fill"></div></div><div class="knob"></div></div>
             <span class="pct"></span>
@@ -76,6 +76,11 @@ export class RoomsMixin {
     this._bindClose();
     this._els.panel.querySelectorAll('.room').forEach((row) => {
       const id = row.dataset.id;
+      const pick = row.querySelector('.room-name.pick');
+      if (pick) {
+        pick.onclick = () => this._selectPlayer(id);
+        pick.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this._selectPlayer(id); } };
+      }
       const link = row.querySelector('.link');
       link.onclick = async () => {
         if (id === main) { this._detachMain(); return; }

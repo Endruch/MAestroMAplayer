@@ -2,7 +2,7 @@ import { THEME_NAMES, THEME_LABELS, DEFAULT_THEME, resolveTheme } from '../core/
 import { TEXT, PROV, ALL_TABS, DEFAULTS, ICON_KEYS } from './const.js';
 
 export const EDITOR_TEXT = {
-  entity: 'Music Assistant player', show_power: 'Power button', power_entity: 'Entity for the power button',
+  entity: 'Default player', show_power: 'Power button', power_entity: 'Entity for the power button',
   g_buttons: 'Buttons & elements', g_sections: 'Sections under the player', g_look: 'Appearance', g_sources: 'Sources', g_rooms: 'Multiroom', icons: 'Custom icons',
   show_source_name: 'Music source name',
   show_previous: '"Previous" button', show_eq: 'DSP button', show_source: 'Library button', show_queue: 'Queue button', show_multiroom: 'Multiroom button',
@@ -18,6 +18,7 @@ export const EDITOR_TEXT = {
   h_provider_tabs: 'Used while no source is picked in the Tabs list. Once you add or move a source there, the list decides.',
   h_source_tabs: 'Music Assistant sources (Pandora, local files…) can be added, moved and removed here too.',
   players: 'Players you can group with',
+  h_entity: 'Tap a room name in the multiroom panel to control that room from the card. The choice is kept on this device.',
   h_power_entity: 'While it is off the player is blurred and only the power button works.',
   h_players: 'Empty = all Music Assistant players. The button hides by itself while only one player is available.',
   room_power: 'Power:',

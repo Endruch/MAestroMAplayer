@@ -70,7 +70,7 @@ export class PowerMixin {
   }
 
   _powerFor(id) {
-    if (id === this._config.entity && this._hasPower()) return this._config.power_entity;
+    if (id === this._config.entity) return this._hasPower() ? this._config.power_entity : null;
     return this._config.power_entities?.[id] || null;
   }
 

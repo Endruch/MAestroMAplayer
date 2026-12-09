@@ -250,6 +250,8 @@ export const PLAYER_STYLE = `
 .room.waking .link{animation:pw-pulse 1s ease-in-out infinite}
 .room-name{flex:0 0 30%;font-size:14px;font-weight:500;opacity:.75}
 .room.active .room-name{opacity:1}
+.room-name.pick{cursor:pointer;border-radius:6px;padding:2px 4px;margin:-2px -4px}
+.room-name.pick:hover,.room-name.pick:focus-visible{opacity:1;background:rgba(var(--mmp-fg-rgb),.08);outline:none}
 .room .slider{flex:1;margin:0 4px}
 .pct{width:34px;text-align:right;font-size:12px;opacity:.75;font-variant-numeric:tabular-nums}
 .btn.muted{color:var(--mmp-bad);opacity:1}
