@@ -26,6 +26,7 @@ export class WaveMixin {
     this._wave = bins;
     this._waveSig = null;
     this._els.seek.classList.toggle('wave', !!bins);
+    this._wake();
   }
 
   _drawWave(frac) {

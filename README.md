@@ -13,7 +13,7 @@
 
 <p align="center"><img src="docs/images/badge-popup.png" width="460" alt="MAestro Player"></p>
 
-MAestro Player is one card that controls every Music Assistant player in your home. It plays and queues music from your library, groups rooms and sets the volume of each one, shows lyrics and the track waveform, runs Music Assistant's 10-band equalizer with automatic presets by genre, and turns your amplifier or receiver on and off. A compact badge version fits into the dashboard header.
+MAestro Player is one card that controls every Music Assistant player in your home. It plays and queues music from your library, groups rooms and sets the volume of each one, shows lyrics, runs Music Assistant's 10-band equalizer with automatic presets by genre, and turns your amplifier or receiver on and off. A compact badge version fits into the dashboard header.
 
 Everything is configured in the visual card editor, no YAML required. No dashboard resources need to be added by hand: the integration loads the card for you.
 
@@ -22,7 +22,6 @@ Everything is configured in the visual card editor, no YAML required. No dashboa
 - [Installation](#installation)
 - [Features](#features)
   - [Player](#player)
-  - [Waveform and progress](#waveform-and-progress)
   - [Track info and lyrics](#track-info-and-lyrics)
   - [DSP and equalizer](#dsp-and-equalizer)
   - [Multiroom](#multiroom)
@@ -79,12 +78,6 @@ The integration also lets every Home Assistant user, not only administrators, ch
 | Default player | Top of the editor |
 | "Previous" button, DSP button, Library button, Queue button, music source name | **Buttons & elements** |
 | Artwork as background, artwork blur, overlay | **Appearance** |
-
-### Waveform and progress
-
-<p align="center"><img src="docs/images/waveform.png" width="486" alt="Waveform"></p>
-
-The progress bar shows the real waveform of the playing track. Tap or drag anywhere on it to seek. Radio streams show a live progress line instead.
 
 ### Track info and lyrics
 
@@ -264,7 +257,6 @@ icons:
 | `show_queue` | boolean | `true` | Queue button |
 | `show_source_name` | boolean | `true` | Name of the music source under the title |
 | `show_info` | boolean | `true` | Track info and lyrics button |
-| `show_spectrum` | boolean | `true` | Waveform in the progress bar |
 | `dsp_inline` | boolean | `false` | DSP panel always shown under the player |
 | `library_inline` | boolean | `false` | Library always shown under the player |
 | `queue_inline` | boolean | `false` | 5-row queue always shown under the player |
