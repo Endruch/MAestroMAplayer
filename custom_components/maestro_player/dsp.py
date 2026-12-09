@@ -10,20 +10,22 @@ import voluptuous as vol
 
 from homeassistant.auth.permissions.const import POLICY_CONTROL, POLICY_READ
 from homeassistant.components import websocket_api
-from homeassistant.const import EVENT_STATE_CHANGED
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.storage import Store
 
 from .const import DOMAIN
-from .player import _check, _members, _plain, _playing_uri, _resolve, _run, _try
+from .helpers import check, group_targets, plain, playing_uri, resolve, run
+from .info import genres
 
 _LOGGER = logging.getLogger(__name__)
 _DATA = f"{DOMAIN}_auto_dsp"
 _DELAY = 1.5
 _DEFAULT = "Flat"
 _END = "(?![a-z])"
+_KEYS = ("media_content_id",)
 
 FREQS = (60, 170, 310, 600, 1000, 3000, 6000, 12000, 14000, 16000)
 
@@ -76,8 +78,8 @@ def _q(index: int) -> float:
 _QS = tuple(_q(i) for i in range(len(FREQS)))
 
 
-def preset_for(genres: list[str]) -> str:
-    for genre in genres:
+def preset_for(found: list[str]) -> str:
+    for genre in found:
         text = str(genre or "").lower()
         best: tuple[int, str] | None = None
         for keys, preset in GENRES:
@@ -90,6 +92,23 @@ def preset_for(genres: list[str]) -> str:
     return _DEFAULT
 
 
+def _band(index: int, gain: float) -> dict[str, Any]:
+    return {"frequency": FREQS[index], "q": _QS[index], "gain": gain, "type": "peak", "enabled": True, "channel": "ALL"}
+
+
+def normalize(config: dict[str, Any]) -> dict[str, Any]:
+    filters = []
+    for f in config.get("filters") or []:
+        if isinstance(f, dict) and f.get("type") == "parametric_eq":
+            bands = []
+            for b in f.get("bands") or []:
+                freq = b.get("frequency") if isinstance(b, dict) else None
+                bands.append({**b, "q": _QS[FREQS.index(freq)]} if freq in FREQS else b)
+            f = {**f, "bands": bands}
+        filters.append(f)
+    return {**config, "filters": filters}
+
+
 def with_preset(config: dict[str, Any] | None, gains: tuple[float, ...]) -> dict[str, Any]:
     base = dict(config or {})
     filters = list(base.get("filters") or [])
@@ -99,10 +118,7 @@ def with_preset(config: dict[str, Any] | None, gains: tuple[float, ...]) -> dict
         "type": "parametric_eq",
         "enabled": True,
         "preamp": (old or {}).get("preamp", 0),
-        "bands": [
-            {"frequency": f, "q": _QS[i], "gain": gains[i], "type": "peak", "enabled": True, "channel": "ALL"}
-            for i, f in enumerate(FREQS)
-        ],
+        "bands": [_band(i, g) for i, g in enumerate(gains)],
     }
     filters = [peq if f is old else f for f in filters] if old else [*filters, peq]
     return {"output_gain": 0, **base, "enabled": True, "filters": filters}
@@ -121,9 +137,16 @@ class AutoDsp:
     async def load(self) -> None:
         data = await self.store.async_load() or {}
         self.players = {k: str(v or "") for k, v in (data.get("players") or {}).items()}
-        self.unsub = self.hass.bus.async_listen(EVENT_STATE_CHANGED, self._changed)
+        self._track()
         for entity_id in self.players:
             self.schedule(entity_id)
+
+    def _track(self) -> None:
+        if self.unsub:
+            self.unsub()
+            self.unsub = None
+        if self.players:
+            self.unsub = async_track_state_change_event(self.hass, list(self.players), self._changed)
 
     @callback
     def unload(self) -> None:
@@ -139,13 +162,10 @@ class AutoDsp:
     @callback
     def _changed(self, event: Event) -> None:
         entity_id = event.data.get("entity_id")
-        if entity_id not in self.players:
-            return
         old, new = event.data.get("old_state"), event.data.get("new_state")
-        if new is None:
+        if entity_id not in self.players or new is None:
             return
-        keys = ("media_content_id", "media_title", "media_artist")
-        if old is not None and all(old.attributes.get(k) == new.attributes.get(k) for k in keys):
+        if old is not None and all(old.attributes.get(k) == new.attributes.get(k) for k in _KEYS):
             return
         self.schedule(entity_id)
 
@@ -176,16 +196,18 @@ class AutoDsp:
     async def _apply(self, entity_id: str) -> None:
         if entity_id not in self.players:
             return
+        uri = playing_uri(self.hass, entity_id)
+        if not uri:
+            return
         try:
-            mass, player_id = _resolve(self.hass, entity_id)
+            mass, player_id = resolve(self.hass, entity_id)
         except HomeAssistantError:
             return
-        uri = _playing_uri(self.hass, entity_id)
-        preset = preset_for(await _genres(mass, uri))
-        if entity_id not in self.players or _playing_uri(self.hass, entity_id) != uri:
+        preset = preset_for(await genres(mass, uri))
+        if entity_id not in self.players or playing_uri(self.hass, entity_id) != uri:
             return
         try:
-            current = _plain(await mass.send_command("config/players/dsp/get", player_id=player_id)) or {}
+            current = plain(await mass.send_command("config/players/dsp/get", player_id=player_id)) or {}
             config = with_preset(current, PRESETS[preset])
             if entity_id not in self.players:
                 return
@@ -206,23 +228,8 @@ class AutoDsp:
             else:
                 self.players.pop(entity_id, None)
                 self.cancel(entity_id)
+        self._track()
         self.save()
-
-
-async def _genres(mass: Any, uri: str | None) -> list[str]:
-    if not uri or "://" not in uri:
-        return []
-    item = await _try(mass.send_command("music/item_by_uri", uri=uri)) or {}
-    found = list((item.get("metadata") or {}).get("genres") or [])
-    refs = [item.get("album"), *(item.get("artists") or [])[:1]]
-    for ref in refs:
-        if found:
-            break
-        ref_uri = ref.get("uri") if isinstance(ref, dict) else None
-        if ref_uri:
-            other = await _try(mass.send_command("music/item_by_uri", uri=ref_uri)) or {}
-            found = list((other.get("metadata") or {}).get("genres") or [])
-    return found
 
 
 async def async_setup_auto_dsp(hass: HomeAssistant) -> None:
@@ -230,15 +237,54 @@ async def async_setup_auto_dsp(hass: HomeAssistant) -> None:
         return
     auto = hass.data[_DATA] = AutoDsp(hass)
     await auto.load()
-    if not hass.data.get(f"{_DATA}_ws"):
-        hass.data[f"{_DATA}_ws"] = True
-        websocket_api.async_register_command(hass, ws_dsp_auto)
 
 
 @callback
 def async_unload_auto_dsp(hass: HomeAssistant) -> None:
     if auto := hass.data.pop(_DATA, None):
         auto.unload()
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "maestro_player/player/dsp/get", vol.Required("entity_id"): cv.entity_id}
+)
+@websocket_api.async_response
+async def ws_dsp_get(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    async def _do():
+        check(connection, msg["entity_id"], POLICY_READ)
+        mass, player_id = resolve(hass, msg["entity_id"])
+        return await mass.send_command("config/players/dsp/get", player_id=player_id)
+
+    await run(connection, msg, _do())
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "maestro_player/player/dsp/save",
+        vol.Required("entity_id"): cv.entity_id,
+        vol.Required("config"): dict,
+    }
+)
+@websocket_api.async_response
+async def ws_dsp_save(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    async def _do():
+        targets = group_targets(hass, msg["entity_id"])
+        for t in targets:
+            check(connection, t, POLICY_CONTROL)
+        resolved = [resolve(hass, t) for t in targets]
+        config = normalize(msg["config"])
+        results = await asyncio.gather(
+            *(mass.send_command("config/players/dsp/save", player_id=pid, config=config) for mass, pid in resolved),
+            return_exceptions=True,
+        )
+        if isinstance(results[0], Exception):
+            raise results[0]
+        for t, result in zip(targets[1:], results[1:]):
+            if isinstance(result, Exception):
+                _LOGGER.warning("Could not apply DSP to %s: %s", t, result)
+        return results[0]
+
+    await run(connection, msg, _do())
 
 
 @websocket_api.websocket_command(
@@ -255,16 +301,19 @@ async def ws_dsp_auto(hass: HomeAssistant, connection, msg: dict[str, Any]) -> N
         auto: AutoDsp | None = hass.data.get(_DATA)
         if auto is None:
             raise HomeAssistantError("MAestro Player is not loaded")
-        _check(connection, entity_id, POLICY_READ)
+        check(connection, entity_id, POLICY_READ)
         if "enabled" in msg:
-            targets = [entity_id, *(m for m in _members(hass, entity_id) if m != entity_id)]
-            for target in targets:
-                _check(connection, target, POLICY_CONTROL)
+            targets = group_targets(hass, entity_id)
+            for t in targets:
+                check(connection, t, POLICY_CONTROL)
             auto.set(targets, msg["enabled"])
         return {
             "enabled": entity_id in auto.players,
             "preset": auto.players.get(entity_id) or None,
-            "presets": [[name, list(gains)] for name, gains in PRESETS.items()],
+            "presets": [[n, list(gains)] for n, gains in PRESETS.items()],
         }
 
-    await _run(connection, msg, _do())
+    await run(connection, msg, _do())
+
+
+COMMANDS = (ws_dsp_get, ws_dsp_save, ws_dsp_auto)

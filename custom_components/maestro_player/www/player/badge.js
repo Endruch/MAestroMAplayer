@@ -1,5 +1,5 @@
 import { P, svg, clamp, esc, THEME_NAMES, THEME_LABELS, DEFAULT_THEME, resolveTheme, openPopup } from '../core/maestro-core.js';
-import { TAG, TEXT, hasMedia } from './const.js';
+import { TAG, TEXT, hasMedia, mediaDuration, livePosition, assetUrl } from './const.js';
 import { BADGE_STYLE } from './styles.js';
 import { powerDown, switchPower, entityOn } from './power.js';
 import { togglePlayback } from './ma.js';
@@ -146,7 +146,7 @@ export class MaestroPlayerBadge extends HTMLElement {
     const bgPic = this._theme?.art ? pic : null;
     if (pic !== this._cache.pic) {
       this._cache.pic = pic;
-      const url = pic ? (pic.startsWith('/') && this._hass.hassUrl ? this._hass.hassUrl(pic) : pic) : null;
+      const url = assetUrl(this._hass, pic);
       const css = url ? `url("${url.replace(/"/g, '%22')}")` : '';
       e.img.style.backgroundImage = css; e.bg.style.backgroundImage = bgPic ? css : '';
       e.img.innerHTML = url ? '' : svg(P.note);
@@ -168,10 +168,8 @@ export class MaestroPlayerBadge extends HTMLElement {
   _progress() {
     const st = this._hass?.states[this._src || this._config?.entity];
     if (!st || !this._els) return;
-    const a = st.attributes;
-    const dur = this._active && !/:\/\/radio\//.test(a.media_content_id || '') ? +a.media_duration || 0 : 0;
-    let pos = +a.media_position || 0;
-    if (st.state === 'playing' && a.media_position_updated_at) pos += (Date.now() - new Date(a.media_position_updated_at).getTime()) / 1000;
+    const dur = this._active ? mediaDuration(st.attributes) : 0;
+    const pos = livePosition(st);
     const f = this._seekF != null ? this._seekF : dur ? clamp(pos / dur) : (this._active ? 1 : 0);
     this._els.fill.style.width = `${f * 100}%`;
     this._els.seek.classList.toggle('live', !dur);

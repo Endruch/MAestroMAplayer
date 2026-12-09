@@ -1,8 +1,9 @@
+import { isStream } from './const.js';
 
 export class WaveMixin {
   _watchWave(st) {
     const a = st?.attributes || {};
-    const key = st && !this._isStream(a) ? `${a.media_content_id}|${a.media_title}|${a.media_duration}` : null;
+    const key = st && !isStream(a) ? `${a.media_content_id}|${a.media_title}|${a.media_duration}` : null;
     if (key === this._waveKey) return;
     this._waveKey = key;
     this._setWave(null);

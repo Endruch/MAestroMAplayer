@@ -5,12 +5,6 @@ export const EQ_FREQS = [60, 170, 310, 600, 1000, 3000, 6000, 12000, 14000, 1600
 
 export const EQ_MAX = 12;
 
-export const EQ_Q = EQ_FREQS.map((f, i) => {
-  const lo = EQ_FREQS[i - 1] || f / 2, hi = EQ_FREQS[i + 1] || Math.min(f * 2, 20000);
-  const n = Math.max(0.25, Math.log2(hi / lo) / 2);
-  return Math.sqrt(2 ** n) / (2 ** n - 1);
-});
-
 export const EQ_PRESETS = [];
 
 export const fLabel = (f) => (f >= 1000 ? `${f / 1000}K` : String(f));
@@ -269,7 +263,7 @@ export class DspMixin {
       enabled: this._eq.enabled,
       preamp: this._eq.preamp,
       bands: EQ_FREQS.map((f, i) => ({
-        frequency: f, q: Math.round(EQ_Q[i] * 1000) / 1000, gain: this._eq.gains[i], type: 'peak', enabled: true, channel: 'ALL',
+        frequency: f, gain: this._eq.gains[i], type: 'peak', enabled: true, channel: 'ALL',
       })),
     };
     return {

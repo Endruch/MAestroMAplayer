@@ -93,6 +93,20 @@ export const hasMedia = (st) => !!(st && ['playing', 'paused', 'buffering', 'idl
 
 export const bgStyle = (u) => (u ? `style="background-image:url(${esc(JSON.stringify(String(u)))})"` : '');
 
+export const isStream = (a) => /:\/\/radio\//.test(a?.media_content_id || '');
+
+export const mediaDuration = (a) => (isStream(a) ? 0 : +a.media_duration || 0);
+
+export const livePosition = (st) => {
+  const a = st.attributes;
+  let p = +a.media_position || 0;
+  if (st.state === 'playing' && a.media_position_updated_at) p += (Date.now() - new Date(a.media_position_updated_at).getTime()) / 1000;
+  const d = +a.media_duration || 0;
+  return d ? Math.min(p, d) : p;
+};
+
+export const assetUrl = (hass, u) => (!u ? null : u.startsWith('/') && hass?.hassUrl ? hass.hassUrl(u) : u);
+
 export const fmt = (s) => {
   s = Math.max(0, Math.floor(s || 0));
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = String(s % 60).padStart(2, '0');

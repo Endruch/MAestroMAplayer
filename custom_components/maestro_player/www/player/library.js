@@ -63,9 +63,8 @@ export class LibraryMixin {
       this._providers = null;
       const gen = this._gen;
       this._fetchProviders().then((list) => {
-        if (!this._isCurrent(gen)) return;
         this._providers = list.length ? list : undefined;
-        if (list.length && this._libOpen()) this._renderSources();
+        if (this._isCurrent(gen) && list.length && this._libOpen()) this._renderSources();
       });
     }
   }
@@ -190,8 +189,8 @@ export class LibraryMixin {
         const parts = await Promise.all(def.types.map((ty) => this._getLibrary(entry, ty, def).catch((e) => (def.types.length > 1 ? [] : Promise.reject(e)))));
         items = parts.flat();
       }
-      if (!this._isCurrent(gen)) return;
       this._libCache[tab] = { ts: Date.now(), items };
+      if (!this._isCurrent(gen)) return;
       if (this._tab === tab && this._libOpen()) this._renderLib(list, items);
     } catch (err) {
       if (this._isCurrent(gen) && this._tab === tab) list.innerHTML = `<div class="msg">${t.error}<br><small>${esc(err?.message || err)}</small></div>`;
@@ -219,13 +218,8 @@ export class LibraryMixin {
     const tracks = items.filter((x) => x.media_type === 'track' && x.uri);
     const play = (data) => {
       this._closeLib();
-      if (data.folder) { this._playFolder(data.folder, 'replace').catch((e) => this._notify(String(e?.message || e))); return; }
-      if (!data.start_item) { this._playMedia(data.media_id, startOption(data.media_type)).catch((e) => this._notify(String(e?.message || e))); return; }
-      const call = (d) => this._hass.callService('music_assistant', 'play_media', { entity_id: this._config.entity, enqueue: 'replace', ...d });
-      call(data).catch((e) => {
-        const { start_item, ...rest } = data;
-        call(rest).catch((e2) => this._notify(String(e2?.message || e2)));
-      });
+      const run = data.folder ? this._playFolder(data.folder, 'replace') : this._playMedia(data.media_id, data.option || startOption(data.media_type));
+      run.catch((e) => this._notify(String(e?.message || e)));
     };
     list.querySelectorAll('.tile').forEach((el) => {
       const it = items[+el.dataset.i];
@@ -243,7 +237,7 @@ export class LibraryMixin {
         const at = tracks.indexOf(it);
         if (at >= 0 && tracks.length > 1) {
           const uris = tracks.map((x) => x.uri);
-          play({ media_id: [...uris.slice(at), ...uris.slice(0, at)], start_item: it.uri });
+          play({ media_id: [...uris.slice(at), ...uris.slice(0, at)], option: 'replace' });
           return;
         }
         const data = { media_id: it.uri };
