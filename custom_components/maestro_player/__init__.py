@@ -39,8 +39,8 @@ CARDS = ("player/maestro-player.js",)
 def _fingerprint() -> str:
     digest = hashlib.sha1()
     for path in sorted(WWW_DIR.rglob("*.js")):
-        stat = path.stat()
-        digest.update(f"{path.relative_to(WWW_DIR)}:{stat.st_mtime_ns}:{stat.st_size}".encode())
+        digest.update(path.relative_to(WWW_DIR).as_posix().encode())
+        digest.update(path.read_bytes())
     return digest.hexdigest()[:10]
 
 
