@@ -2,7 +2,7 @@
 
 <h1 align="center">MAestro Player</h1>
 
-<p align="center"><b>A multiroom player card for Music Assistant in Home Assistant.</b></p>
+<p align="center"><b>Multiroom player card for Music Assistant in Home Assistant.</b></p>
 
 <p align="center">
   <a href="https://github.com/hacs/integration"><img src="https://img.shields.io/badge/HACS-Custom-41BDF5?style=for-the-badge&logo=homeassistantcommunitystore&logoColor=white" alt="HACS Custom"></a>
@@ -13,26 +13,14 @@
 
 <p align="center"><img src="docs/images/badge-popup.png" width="460" alt="MAestro Player"></p>
 
-MAestro Player is one card that controls every Music Assistant player in your home. It plays and queues music from your library, groups rooms and sets the volume of each one, shows lyrics, runs Music Assistant's 10-band equalizer with automatic presets by genre, and turns your amplifier or receiver on and off. A compact badge version fits into the dashboard header.
-
-Everything is configured in the visual card editor, no YAML required. No dashboard resources need to be added by hand: the integration loads the card for you.
+Lovelace card for Music Assistant players: playback, queue, library, search, multiroom grouping with per-room volume, lyrics, Music Assistant 10-band equalizer with genre-based presets, amplifier power control. A compact badge variant is provided for the dashboard header.
 
 ## Contents
 
 - [Installation](#installation)
 - [Features](#features)
-  - [Player](#player)
-  - [Track info and lyrics](#track-info-and-lyrics)
-  - [DSP and equalizer](#dsp-and-equalizer)
-  - [Multiroom](#multiroom)
-  - [Music library](#music-library)
-  - [Search](#search)
-  - [Queue](#queue)
-  - [Power button](#power-button)
-  - [Color palettes](#color-palettes)
-  - [Badge](#badge)
-  - [Card editor](#card-editor)
-- [YAML configuration](#yaml-configuration)
+- [Limitations](#limitations)
+- [Configuration reference](#configuration-reference)
 - [Support the project](#support-the-project)
 
 ## Installation
@@ -47,18 +35,18 @@ Everything is configured in the visual card editor, no YAML required. No dashboa
 
 [![Open your Home Assistant instance and open this repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=Endruch&repository=MAestroMAplayer&category=integration)
 
-1. Click the button above, or open **HACS → ⋮ → Custom repositories**, add `https://github.com/Endruch/MAestroMAplayer` and pick the category **Integration**.
-2. Find **MAestro Player** in HACS and click **Download**.
+1. Open **HACS → ⋮ → Custom repositories**, add `https://github.com/Endruch/MAestroMAplayer`, category **Integration**.
+2. Download **MAestro Player**.
 3. Restart Home Assistant.
 4. Add the integration:
 
    [![Open your Home Assistant instance and start setting up MAestro Player.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=maestro_player)
 
-   or go to **Settings → Devices & services → Add integration → MAestro Player**. There is nothing to fill in.
+   or **Settings → Devices & services → Add integration → MAestro Player**. The config flow has no fields.
 
-5. Open any dashboard, click **Add card** and pick **MAestro Player**, or **Add badge** and pick **MAestro Player (badge)**.
+5. Add the card **MAestro Player** or the badge **MAestro Player (badge)** to a dashboard.
 
-The integration also lets every Home Assistant user, not only administrators, change the player's DSP settings.
+The integration registers the frontend resources. Manual resource entries are not required.
 
 ## Features
 
@@ -66,212 +54,121 @@ The integration also lets every Home Assistant user, not only administrators, ch
 
 <p align="center"><img src="docs/images/player.png" width="520" alt="Player"></p>
 
-- Artwork as a blurred background with an adjustable overlay, or a clean card in the selected palette.
-- Play, pause, previous, next, shuffle and repeat (all or one track).
-- Volume slider with mute. When rooms are grouped, the main slider moves the whole group.
-- Favorite button that adds or removes the current track from Music Assistant favorites.
-- The name of the music source the track comes from.
-- A hint when music is playing in other rooms.
-
-| Setting | Where in the editor |
-|---|---|
-| Default player | Top of the editor |
-| "Previous" button, DSP button, Library button, Queue button, music source name | **Buttons & elements** |
-| Artwork as background, artwork blur, overlay | **Appearance** |
+- Artwork background with blur and overlay, or a solid palette background.
+- Play, pause, previous, next, shuffle, repeat all, repeat one.
+- Volume with mute. With grouped rooms the main slider controls the group.
+- Music Assistant favorite toggle for the current track.
+- Music source name of the current track.
+- Indicator for playback in other rooms.
 
 ### Track info and lyrics
 
 <p align="center"><img src="docs/images/info.png" width="520" alt="Track info"></p>
 
-The info button opens the lyrics of the current track with the current line highlighted, plus descriptions of the artist, the album and the track when Music Assistant has them.
+Synchronized lyrics with the current line highlighted. Artist, album and track descriptions when provided by Music Assistant.
 
 ### DSP and equalizer
 
 <p align="center"><img src="docs/images/dsp.png" width="520" alt="DSP and equalizer"></p>
 
-- Music Assistant's 10-band equalizer with preamp, right in the card.
-- Ready-made presets: Flat, Classical, Club, Dance, Full Bass, Full Bass & Treble, Full Treble, Laptop / Headphones, Large Hall, Live, Party and more.
-- **Auto** picks the preset from the genre of every track as it starts.
-- When rooms are grouped, the equalizer is applied to the whole group.
-- Turn DSP on or off with one switch, or reset it to flat.
-
-| Setting | Where in the editor |
-|---|---|
-| Show the DSP button | **Buttons & elements → DSP button** |
-| Show DSP under the player instead of behind a button | **Sections under the player → DSP** |
+- Music Assistant 10-band equalizer with preamp.
+- Built-in presets, manual adjustment, and **Auto** mode that selects a preset from the genre of each track.
+- With grouped rooms the settings apply to every group member.
+- DSP on/off and reset to flat.
 
 ### Multiroom
 
 <p align="center"><img src="docs/images/multiroom.png" width="520" alt="Multiroom"></p>
 
-- Group and ungroup rooms with one tap.
-- Volume of every room, and what is playing in rooms that are not grouped.
-- Tap a room name to control that room from the same card. The choice is remembered on each device.
-- A power entity for every room, so a room's amplifier switches on when it joins the group.
-- Music Assistant syncs only players of the same type (for example AirPlay with AirPlay). The card tells you when two players can't be grouped.
+- Group and ungroup rooms.
+- Per-room volume and now-playing state for ungrouped rooms.
+- Room selection for control from the same card, stored per device.
+- Per-room power entity, switched on when the room joins the group.
 
-| Setting | Where in the editor |
-|---|---|
-| Multiroom button | **Multiroom → Multiroom button** |
-| Players you can group with (empty = all Music Assistant players) | **Multiroom** |
-| Main volume moves the whole group | **Multiroom** |
-| Power entity of each room | **Multiroom → Power: room name** |
-
-### Music library
+### Music library and search
 
 <p align="center"><img src="docs/images/library.png" width="520" alt="Music library"></p>
 
-- Tabs for favorites, recently played, most played, playlists, artists, albums, tracks, radio, podcasts and audiobooks.
-- Tabs for Music Assistant sources (local files, streaming services and so on), with folder browsing.
-- Play now, play next, add to the end of the queue, or play and queue a whole folder.
-
-| Setting | Where in the editor |
-|---|---|
-| Show the library button | **Buttons & elements → Library button** |
-| Show the library under the player | **Sections under the player → Library** |
-| Tabs and their order | **Sources → Tabs** |
-| Items per tab | **Sources → Items per tab** |
-| Add all Music Assistant sources automatically | **Sources** |
-
-### Search
+- Tabs: favorites, recently played, most played, playlists, artists, albums, tracks, radio, podcasts, audiobooks.
+- Music Assistant source tabs with folder browsing.
+- Play now, play next, add to queue end, play or queue a folder.
 
 <p align="center"><img src="docs/images/search.png" width="520" alt="Search"></p>
 
-Search the whole Music Assistant library and every connected source from the library panel. Results can be filtered by source, played right away or added to the queue. The selected sources are remembered on each device.
+Search across the Music Assistant library and all connected sources, with a source filter stored per device.
 
 ### Queue
 
 <p align="center"><img src="docs/images/queue.png" width="520" alt="Queue"></p>
 
-See what plays next, drag tracks to reorder them, remove them, mark them as favorites or jump to any track.
+Upcoming tracks with reorder by drag, remove, favorite and jump to track.
 
-| Setting | Where in the editor |
-|---|---|
-| Show the queue button | **Buttons & elements → Queue button** |
-| Show a 5-row queue under the player | **Sections under the player → Queue** |
-
-### Power button
+### Power control
 
 <p align="center"><img src="docs/images/power.png" width="520" alt="Power button"></p>
 
-A power button for your amplifier or receiver. It works with a `media_player`, `switch`, `input_boolean` or `light` entity. While the power entity is off, the player is blurred and only the power button works.
+Power control for an amplifier or receiver. Supported domains: `media_player`, `switch`, `input_boolean`, `light`, `fan`.
 
-| Setting | Where in the editor |
-|---|---|
-| Power button | Top of the editor |
-| Entity for the power button | Appears after the power button is turned on |
+Power off applies to the selected player only. The player is removed from its multiroom group, or paused if ungrouped, then the power entity is switched off. Other group members continue playing.
+
+While the power entity is off, the card is blurred. The power button and the multiroom button remain active.
 
 ### Color palettes
 
 <p align="center"><img src="docs/images/themes.png" alt="Color palettes"></p>
 
-Fifteen palettes, ten dark and five light, shared by all MAestro cards: Night Sage, Velvet Lilac, Blue Hour, Dusty Rose, Warm Taupe, Milk Sage, Lilac Mist, Cloud Blue, Peach Veil, Rose Milk, Deep Lagoon, Plum Haze, Apricot Dusk, Pistachio Cream and Pearl Linen.
-
-Every button icon can be replaced with your own image in **Custom icons**.
+Fifteen palettes, eight dark and seven light, shared by all MAestro cards. Identifiers are listed in the [configuration reference](#card).
 
 ### Badge
 
 <p align="center"><img src="docs/images/badge.png" width="274" alt="Badge"></p>
 
-A tiny pill player for the dashboard header: artwork, title, artist, a progress line, play/pause and next. Tap it to open the full player in a popup, with the DSP, library and queue sections right under the player, as in the screenshot at the top of this page.
+Compact header player: artwork, title, artist, progress line, play/pause, next. Tap opens the full player in a popup with the DSP, library and queue sections.
 
-| Setting | Description |
-|---|---|
-| Music Assistant player | The player the badge controls |
-| Receiver power | Optional power entity |
-| "Next" button, artist line, progress line, artwork background | On by default |
-| Color palette | Any of the 15 palettes |
-| Player on tap | Which sections the popup shows: DSP, library, queue |
+## Limitations
 
-### Card editor
+- Music Assistant groups only players of the same type, for example AirPlay with AirPlay. The card reports players that cannot be grouped.
+- DSP settings do not require administrator access. The user must have control permission for every affected player.
+- `library_limit` applies to library and history tabs. Favorites use a fixed 25 items per media type. Source browsing is capped at 500 items.
+- The editor **Overlay** control sets `shade_top` and `shade_bottom` to one value. `show_info` and separate `shade_top` / `shade_bottom` values are YAML only.
 
-<p align="center"><img src="docs/images/editor.png" width="640" alt="Card editor"></p>
+## Configuration reference
 
-Every option of the card is in the visual editor, grouped into **Buttons & elements**, **Sections under the player**, **Appearance**, **Sources**, **Multiroom** and **Custom icons**.
-
-## YAML configuration
-
-The visual editor writes this YAML for you. You only need it if you prefer to edit cards by hand.
+All options except those listed under [Limitations](#limitations) are available in the visual card editor.
 
 ### Card
 
-Minimal:
-
 ```yaml
 type: custom:maestro-player-card
 entity: media_player.living_room
-```
-
-Full example:
-
-```yaml
-type: custom:maestro-player-card
-entity: media_player.living_room
-show_power: true
-power_entity: switch.amplifier
-show_previous: true
-show_eq: true
-show_source: true
-show_queue: true
-show_source_name: true
-dsp_inline: false
-library_inline: false
-queue_inline: false
-theme: night_sage
-artwork: true
-blur: 2
-shade_top: 0.25
-shade_bottom: 0.6
-source_tabs:
-  - favorites
-  - recent
-  - frequent
-  - playlist
-  - artist
-  - album
-  - track
-  - radio
-library_limit: 50
-provider_tabs: true
-show_multiroom: true
-players:
-  - media_player.kitchen
-  - media_player.bedroom
-sync_group_volume: true
-power_entities:
-  media_player.kitchen: switch.kitchen_amplifier
-  media_player.bedroom: media_player.bedroom_receiver
-icons:
-  play: /local/ma-player/play.svg
-  pause: /local/ma-player/pause.svg
 ```
 
 | Option | Type | Default | Description |
 |---|---|---|---|
 | `entity` | entity | **required** | Music Assistant `media_player` the card controls by default |
-| `show_power` | boolean | `false` | Show the power button |
-| `power_entity` | entity | | `media_player`, `switch`, `input_boolean` or `light` behind the power button |
+| `show_power` | boolean | `true` if `power_entity` is set | Power button. Without `power_entity` no button is shown |
+| `power_entity` | entity | | `media_player`, `switch`, `input_boolean`, `light` or `fan` behind the power button |
 | `show_previous` | boolean | `true` | "Previous" button |
 | `show_eq` | boolean | `true` | DSP button |
 | `show_source` | boolean | `true` | Library button |
 | `show_queue` | boolean | `true` | Queue button |
-| `show_source_name` | boolean | `true` | Name of the music source under the title |
+| `show_source_name` | boolean | `true` | Music source name under the title |
 | `show_info` | boolean | `true` | Track info and lyrics button |
-| `dsp_inline` | boolean | `false` | DSP panel always shown under the player |
-| `library_inline` | boolean | `false` | Library always shown under the player |
-| `queue_inline` | boolean | `false` | 5-row queue always shown under the player |
-| `theme` | string | `pearl_linen` | Color palette, see the list below |
+| `dsp_inline` | boolean | `false` | DSP panel shown under the player |
+| `library_inline` | boolean | `false` | Library shown under the player |
+| `queue_inline` | boolean | `false` | 5-row queue shown under the player |
+| `theme` | string | `pearl_linen` | Color palette |
 | `artwork` | boolean | `true` | Artwork as the card background |
 | `blur` | number | `2` | Artwork blur in px, 0 to 40 |
 | `shade_top` | number | `0.3` light, `0.25` dark | Overlay at the top of the card, 0 to 1 |
 | `shade_bottom` | number | `0.6` | Overlay at the bottom of the card, 0 to 1 |
-| `source_tabs` | list | see example | Library tabs in order. Music Assistant sources are added as `prov:<instance_id>` |
-| `library_limit` | number | `50` | Items per tab, 5 to 500 |
+| `source_tabs` | list | all except `podcast`, `audiobook` | Library tabs in order. Music Assistant sources are added as `prov:<instance_id>` |
+| `library_limit` | number | `50` | Items per request for library and history tabs, 5 to 500 |
 | `provider_tabs` | boolean | `true` | Add all Music Assistant sources as tabs while `source_tabs` is not set |
 | `show_multiroom` | boolean | `true` | Multiroom button and panel |
-| `players` | list | all | Players you can group with |
-| `sync_group_volume` | boolean | `true` | The main volume slider moves the whole group |
-| `power_entities` | map | | Power entity of each room, `player: power entity` |
+| `players` | list | all | Players available for grouping |
+| `sync_group_volume` | boolean | `true` | Main volume slider controls the group |
+| `power_entities` | map | | Power entity per room, `player: power entity` |
 | `icons` | map | | Custom icons, `key: image path` |
 
 Library tab values: `favorites`, `recent`, `frequent`, `playlist`, `artist`, `album`, `track`, `radio`, `podcast`, `audiobook`.
@@ -285,21 +182,12 @@ Icon keys: `queue`, `info`, `play`, `pause`, `next`, `previous`, `shuffle`, `rep
 ```yaml
 type: custom:maestro-player-badge
 entity: media_player.living_room
-power_entity: switch.amplifier
-show_next: true
-show_artist: true
-show_seek: true
-artwork: true
-theme: night_sage
-popup_dsp: true
-popup_library: true
-popup_queue: true
 ```
 
 | Option | Type | Default | Description |
 |---|---|---|---|
 | `entity` | entity | **required** | Music Assistant `media_player` |
-| `power_entity` | entity | | Optional power entity |
+| `power_entity` | entity | | Power entity |
 | `show_next` | boolean | `true` | "Next" button |
 | `show_artist` | boolean | `true` | Artist line |
 | `show_seek` | boolean | `true` | Progress line |
@@ -310,7 +198,5 @@ popup_queue: true
 | `popup_queue` | boolean | `true` | Queue in the popup player |
 
 ## Support the project
-
-If you enjoy MAestro Player, you can support its development. It helps the project grow and new cards appear.
 
 <a href="https://buymeacoffee.com/migli"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" height="50"></a>

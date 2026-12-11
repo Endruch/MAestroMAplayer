@@ -577,7 +577,7 @@ export class MaestroPlayerCard extends HTMLElement {
 
   _schedule() {
     if (this._raf != null || this._slowT || this._visible === false || !this.isConnected || !this._els) return;
-    if (this._seekFrac != null || this._waveHover != null || (this._graphDirty && (this._panel === 'eq' || this._config.dsp_inline))) { this._raf = requestAnimationFrame(this._loop); return; }
+    if (this._seekFrac != null || this._waveHover != null || (this._graphDirty && (this._panel === 'eq' || this._config.dsp_inline) && this._shown())) { this._raf = requestAnimationFrame(this._loop); return; }
     const playing = this._active && this._shown()?.state === 'playing';
     if (playing || this._panel === 'rooms') this._slowT = setTimeout(() => { this._slowT = null; this._wake(); }, 250);
   }
@@ -709,6 +709,7 @@ export class MaestroPlayerCard extends HTMLElement {
   }
 
   _togglePanel(kind) {
+    this._closeAddMenu();
     const p = this._els.panel;
     const close = this._panel === kind;
     this._panel = close ? null : kind;

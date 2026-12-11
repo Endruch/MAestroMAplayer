@@ -22,9 +22,9 @@ export class AddMenuMixin {
     Object.assign(menu.style, { left: `${left}px`, top: `${top}px` });
     const close = (ev) => { if (!ev || !ev.composedPath().includes(menu)) this._closeAddMenu(); };
     const key = (ev) => { if (ev.key === 'Escape') { ev.stopPropagation(); this._closeAddMenu(); } };
-    this.shadowRoot.addEventListener('pointerdown', close, true);
+    document.addEventListener('pointerdown', close, true);
     document.addEventListener('keydown', key, true);
-    this._menu = { menu, off: () => { this.shadowRoot.removeEventListener('pointerdown', close, true); document.removeEventListener('keydown', key, true); } };
+    this._menu = { menu, off: () => { document.removeEventListener('pointerdown', close, true); document.removeEventListener('keydown', key, true); } };
     menu.querySelectorAll('button').forEach((el) => {
       el.onclick = (ev) => {
         ev.stopPropagation();
