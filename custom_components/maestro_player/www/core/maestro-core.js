@@ -1,4 +1,4 @@
-const VERSION = '2026.12.12';
+const VERSION = '2026.12.13';
 
 const P = {
   play: 'M8,5.14V19.14L19,12.14L8,5.14Z',

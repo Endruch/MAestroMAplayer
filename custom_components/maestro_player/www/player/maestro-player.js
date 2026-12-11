@@ -2,6 +2,9 @@ import { TAG } from './const.js';
 import { MaestroPlayerCard } from './card.js';
 import { MaestroPlayerBadge } from './badge.js';
 import { MaestroPlayerEditor } from './editor.js';
+import { startUpdateWatch } from '../core/update.js';
+
+startUpdateWatch();
 
 window.customBadges = window.customBadges || [];
 window.customCards = window.customCards || [];
