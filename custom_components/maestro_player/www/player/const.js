@@ -24,6 +24,10 @@ export const HEART_P = 'M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42
 
 export const HEART_OUT_P = 'M16.5 3c-1.74 0-3.41.81-4.5 2.09C10.91 3.81 9.24 3 7.5 3 4.42 3 2 5.42 2 8.5c0 3.78 3.4 6.86 8.55 11.54L12 21.35l1.45-1.32C18.6 15.36 22 12.28 22 8.5 22 5.42 19.58 3 16.5 3zm-4.4 15.55-.1.1-.1-.1C7.14 14.24 4 11.39 4 8.5 4 6.5 5.5 5 7.5 5c1.54 0 3.04.99 3.57 2.36h1.87C13.46 5.99 14.96 5 16.5 5c2 0 3.5 1.5 3.5 3.5 0 2.89-3.14 5.74-7.9 10.05z';
 
+export const PLAY_NEXT_SVG = '<svg viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 6.5v11l8.5-5.5z"/><path d="M14.5 5.2a6.6 6.6 0 0 1 5.6 9.2"/><path d="M21.2 11.6l-1.1 2.9-2.9-1.1"/></g></svg>';
+
+export const MORE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M12 9v6M9 12h6M8.4 7.6a6.2 6.2 0 0 0 0 8.8M15.6 7.6a6.2 6.2 0 0 1 0 8.8M5.3 4.8a10 10 0 0 0 0 14.4M18.7 4.8a10 10 0 0 1 0 14.4"/></svg>';
+
 export const QUEUE_SVG = '<svg viewBox="0 0 24 24"><path d="M15 6H3v2h12V6zm0 4H3v2h12v-2zM3 16h8v-2H3v2zM17 6v8.18c-.31-.11-.65-.18-1-.18-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3V8h3V6h-5z"/></svg>';
 
 export const LIBRARY_SVG = '<svg viewBox="0 0 24 24"><path d="M4.1 4h2v16h-2zM8.1 4h2v16h-2zM12.4 4.6l1.9-.6 5.5 15.4-1.9.6z"/></svg>';
@@ -45,7 +49,7 @@ export const TEXT = {
   othersPlaying: 'Music is playing in other rooms',
   unlink: 'Grouped with other players. Tap to leave the group',
   favorite: 'Mark/unmark as a favorite',
-  collapse: 'Collapse', expand: 'Expand', dsp: 'Equalizer',
+  collapse: 'Collapse', expand: 'Expand', more: 'More', addFav: 'Add to favorites', removeFav: 'Remove from favorites', dsp: 'Equalizer',
   noPower: 'did not switch on',
   play: 'Play', pause: 'Pause', next: 'Next', previous: 'Previous', shuffle: 'Shuffle', repeat: 'Repeat', repeatAll: 'Repeat all', repeatOne: 'Repeat one', mute: 'Mute', unmute: 'Unmute', volume: 'Volume', seek: 'Position', multiroom: 'Multiroom', power: 'Power',
   info: 'Track info', noInfo: 'No lyrics or descriptions for this track', lyrics: 'Lyrics', aboutArtist: 'Artist', aboutAlbum: 'Album', aboutTrack: 'Track',

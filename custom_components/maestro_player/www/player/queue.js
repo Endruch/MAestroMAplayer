@@ -213,7 +213,7 @@ export class QueueMixin {
       paint(want);
       try {
         await this._favorite(want, it.uri);
-        if (it.uri === this._shown()?.attributes.media_content_id) { this._fav = want; this._paintFavorite(); }
+        this._favChanged(it.uri, want);
       } catch (err) {
         paint(!want);
         this._notify(String(err?.message || err));

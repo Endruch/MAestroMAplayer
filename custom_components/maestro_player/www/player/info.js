@@ -49,10 +49,24 @@ export class InfoMixin {
     const uri = this._favUri;
     try {
       await this._favorite(want, uri);
+      this._favChanged(uri, want);
     } catch (e) {
       this._fav = !want; this._paintFavorite();
       this._notify(String(e?.message || e));
     }
+  }
+
+  _favChanged(uri, on) {
+    if (!uri) return;
+    if (this._favUri === uri && this._fav !== on) { this._fav = on; this._paintFavorite(); }
+    let queue = false;
+    for (const it of this._queue?.items || []) if (it.uri === uri && !!it.favorite !== on) { it.favorite = on; queue = true; }
+    if (queue && this._queueShown()) this._paintQueue();
+    for (const [tab, c] of Object.entries(this._libCache || {})) {
+      if (tab === 'favorites') { delete this._libCache[tab]; continue; }
+      for (const it of c.items || []) if (it.uri === uri) it.favorite = on;
+    }
+    if (this._tab === 'favorites' && this._libOpen() && !this._libQueue) this._loadLib('favorites');
   }
 
   _favorite(want, uri) {

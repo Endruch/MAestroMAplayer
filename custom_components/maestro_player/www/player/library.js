@@ -1,5 +1,5 @@
 import { P, svg, esc } from '../core/maestro-core.js';
-import { SEARCH_P, CLOSE_P, PLUS_P, CHECK_P, QUEUE_SVG, FOLDER_P, BACK_P, PLAY_TYPES, PROV, TABS, bgStyle, startOption } from './const.js';
+import { SEARCH_P, CLOSE_P, QUEUE_SVG, MORE_SVG, FOLDER_P, BACK_P, PLAY_TYPES, PROV, TABS, bgStyle, startOption } from './const.js';
 
 export class LibraryMixin {
   _libPanel() { return (this._config.library_inline && this.shadowRoot.getElementById('libInline')) || this._els.panel; }
@@ -207,8 +207,7 @@ export class LibraryMixin {
       const icon = folder ? FOLDER_P : P.note;
       const playable = it.uri && it.is_playable !== false && (folder || PLAY_TYPES.includes(it.media_type));
       const fplay = playable ? `<div class="tacts">
-          <button class="tadd" title="${esc(this._t.addQueue)}">${svg(PLUS_P)}</button>
-          <button class="fplay" title="${esc(folder ? this._t.playFolder : this._t.playNow)}">${svg(P.play)}</button>
+          <button class="tadd tmore" title="${esc(this._t.more)}">${MORE_SVG}</button>
         </div>` : '';
       return `<div class="tile ${esc(it.media_type)}" data-i="${i}" title="${esc(it.name)}">
         <div class="cover" ${bgStyle(img && this._url(img))}>${img ? '' : svg(icon)}${fplay}</div>
@@ -223,14 +222,14 @@ export class LibraryMixin {
     };
     list.querySelectorAll('.tile').forEach((el) => {
       const it = items[+el.dataset.i];
-      const fp = el.querySelector('.fplay');
-      if (fp) fp.onclick = (e) => { e.stopPropagation(); if (it.media_type === 'folder') play({ folder: it.path }); else el.onclick(); };
-      const add = el.querySelector('.tadd');
-      if (add) add.onclick = (e) => {
+      const more = el.querySelector('.tmore');
+      if (more) more.onclick = (e) => {
         e.stopPropagation();
-        if (add.classList.contains('added')) return;
-        if (it.media_type === 'folder') this._addMenu(add, (opt) => this._playFolder(it.path, opt));
-        else this._addMenu(add, (opt) => this._playMedia(it.uri, opt), null, nav?.path);
+        const folder = it.media_type === 'folder';
+        this._addMenu(more, (opt) => (folder ? this._playFolder(it.path, opt) : this._playMedia(it.uri, opt)), null, folder ? null : nav?.path, {
+          now: () => (folder ? play({ folder: it.path }) : el.onclick()),
+          fav: folder ? null : it,
+        });
       };
       el.onclick = () => {
         if (it.media_type === 'folder' && nav) { nav.open(it); return; }

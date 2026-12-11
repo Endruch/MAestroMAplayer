@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/images/logo.png" width="140" alt="MAestro Player"></p>
+<p align="center"><img src="images/logo.png" width="140" alt="MAestro Player"></p>
 
 <h1 align="center">MAestro Player</h1>
 
@@ -11,7 +11,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/Endruch/MAestroMAplayer?style=for-the-badge&color=C3B1D5" alt="License"></a>
 </p>
 
-<p align="center"><img src="docs/images/badge-popup.png" width="460" alt="MAestro Player"></p>
+<p align="center"><img src="images/badge-popup.png" width="460" alt="MAestro Player"></p>
 
 Lovelace card for Music Assistant players: playback, queue, library, search, multiroom grouping with per-room volume, lyrics, Music Assistant 10-band equalizer with genre-based presets, amplifier power control. A compact badge variant is provided for the dashboard header.
 
@@ -52,7 +52,7 @@ The integration registers the frontend resources. Manual resource entries are no
 
 ### Player
 
-<p align="center"><img src="docs/images/player.png" width="520" alt="Player"></p>
+<p align="center"><img src="images/player.png" width="520" alt="Player"></p>
 
 - Artwork background with blur and overlay, or a solid palette background.
 - Play, pause, previous, next, shuffle, repeat all, repeat one.
@@ -63,13 +63,13 @@ The integration registers the frontend resources. Manual resource entries are no
 
 ### Track info and lyrics
 
-<p align="center"><img src="docs/images/info.png" width="520" alt="Track info"></p>
+<p align="center"><img src="images/info.png" width="520" alt="Track info"></p>
 
 Synchronized lyrics with the current line highlighted. Artist, album and track descriptions when provided by Music Assistant.
 
 ### DSP and equalizer
 
-<p align="center"><img src="docs/images/dsp.png" width="520" alt="DSP and equalizer"></p>
+<p align="center"><img src="images/dsp.png" width="520" alt="DSP and equalizer"></p>
 
 - Music Assistant 10-band equalizer with preamp.
 - Built-in presets, manual adjustment, and **Auto** mode that selects a preset from the genre of each track.
@@ -78,7 +78,7 @@ Synchronized lyrics with the current line highlighted. Artist, album and track d
 
 ### Multiroom
 
-<p align="center"><img src="docs/images/multiroom.png" width="520" alt="Multiroom"></p>
+<p align="center"><img src="images/multiroom.png" width="520" alt="Multiroom"></p>
 
 - Group and ungroup rooms.
 - Per-room volume and now-playing state for ungrouped rooms.
@@ -87,25 +87,25 @@ Synchronized lyrics with the current line highlighted. Artist, album and track d
 
 ### Music library and search
 
-<p align="center"><img src="docs/images/library.png" width="520" alt="Music library"></p>
+<p align="center"><img src="images/library.png" width="520" alt="Music library"></p>
 
 - Tabs: favorites, recently played, most played, playlists, artists, albums, tracks, radio, podcasts, audiobooks.
 - Music Assistant source tabs with folder browsing.
 - Play now, play next, add to queue end, play or queue a folder.
 
-<p align="center"><img src="docs/images/search.png" width="520" alt="Search"></p>
+<p align="center"><img src="images/search.png" width="520" alt="Search"></p>
 
 Search across the Music Assistant library and all connected sources, with a source filter stored per device.
 
 ### Queue
 
-<p align="center"><img src="docs/images/queue.png" width="520" alt="Queue"></p>
+<p align="center"><img src="images/queue.png" width="520" alt="Queue"></p>
 
 Upcoming tracks with reorder by drag, remove, favorite and jump to track.
 
 ### Power control
 
-<p align="center"><img src="docs/images/power.png" width="520" alt="Power button"></p>
+<p align="center"><img src="images/power.png" width="520" alt="Power button"></p>
 
 Power control for an amplifier or receiver. Supported domains: `media_player`, `switch`, `input_boolean`, `light`, `fan`.
 
@@ -115,13 +115,13 @@ While the power entity is off, the card is blurred. The power button and the mul
 
 ### Color palettes
 
-<p align="center"><img src="docs/images/themes.png" alt="Color palettes"></p>
+<p align="center"><img src="images/themes.png" alt="Color palettes"></p>
 
 Fifteen palettes, eight dark and seven light, shared by all MAestro cards. Identifiers are listed in the [configuration reference](#card).
 
 ### Badge
 
-<p align="center"><img src="docs/images/badge.png" width="274" alt="Badge"></p>
+<p align="center"><img src="images/badge.png" width="274" alt="Badge"></p>
 
 Compact header player: artwork, title, artist, progress line, play/pause, next. Tap opens the full player in a popup with the DSP, library and queue sections.
 

@@ -144,23 +144,26 @@ async def ws_favorite(hass: HomeAssistant, connection, msg: dict[str, Any]) -> N
         uri = msg.get("uri") or playing_uri(hass, msg["entity_id"])
         if not uri or "://" not in uri:
             return {"uri": uri, "favorite": None}
+        if want:
+            try:
+                await mass.send_command("music/favorites/add_item", item=uri)
+            finally:
+                watcher(hass).forget_favorites(mass)
+            return {"uri": uri, "favorite": True}
         item = plain(await mass.send_command("music/item_by_uri", uri=uri)) or {}
         if want is None:
             return {"uri": uri, "favorite": bool(item.get("favorite"))}
         media_type = val(item.get("media_type"))
         try:
-            if want:
-                await mass.send_command("music/favorites/add_item", item=uri)
-            else:
-                lib = item if item.get("provider") == "library" else plain(await mass.send_command(
-                    "music/get_library_item", media_type=media_type,
-                    item_id=item.get("item_id"), provider_instance_id_or_domain=item.get("provider"),
-                )) or {}
-                if lib.get("item_id") is not None:
-                    await mass.send_command("music/favorites/remove_item", media_type=media_type, library_item_id=lib["item_id"])
+            lib = item if item.get("provider") == "library" else plain(await mass.send_command(
+                "music/get_library_item", media_type=media_type,
+                item_id=item.get("item_id"), provider_instance_id_or_domain=item.get("provider"),
+            )) or {}
+            if lib.get("item_id") is not None:
+                await mass.send_command("music/favorites/remove_item", media_type=media_type, library_item_id=lib["item_id"])
         finally:
             watcher(hass).forget_favorites(mass)
-        return {"uri": uri, "favorite": want}
+        return {"uri": uri, "favorite": False}
 
     await run(connection, msg, _do())
 
