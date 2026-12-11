@@ -33,6 +33,7 @@ _STALE_TRACK = 3600
 _BROWSE_LIMIT = 500
 _FOLDER_DEPTH = 6
 _SNAPSHOT_MAX = 1000
+_UNPLAYABLE_HINTS = ("invalid", "nothing to play")
 
 
 async def _replace(mass: Any, qid: str, media: str) -> dict:
@@ -196,9 +197,7 @@ async def ws_play(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
         except Exception as err:
             if snapshot:
                 await _restore(mass, qid, *snapshot)
-            if isinstance(err, HomeAssistantError):
-                raise
-            if "invalid" in str(err).lower():
+            if any(hint in str(err).lower() for hint in _UNPLAYABLE_HINTS):
                 raise HomeAssistantError(UNPLAYABLE) from err
             raise
         return {"ok": True}

@@ -10,9 +10,11 @@ import voluptuous as vol
 
 from homeassistant.auth.permissions.const import POLICY_CONTROL, POLICY_READ
 from homeassistant.components import websocket_api
+from homeassistant.config_entries import SIGNAL_CONFIG_ENTRY_CHANGED
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, Unauthorized
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
 from .const import DOMAIN
 from .helpers import (
@@ -67,17 +69,34 @@ class QueueWatcher:
     def __init__(self, hass: HomeAssistant) -> None:
         self.hass = hass
         self.subs: dict[int, tuple[Any, list[Callable[[], None]]]] = {}
-        self.listeners: dict[int, set[Listener]] = {}
+        self.listeners: set[Listener] = set()
         self.favorites: dict[int, dict[str, set[str]]] = {}
         self.dynamic: dict[str, bool] = {}
         self.current: dict[str, Any] = {}
         self.seen: dict[str, dict[str, float]] = {}
         self.ended: dict[str, dict[str, float]] = {}
+        self.unsub_entries = async_dispatcher_connect(hass, SIGNAL_CONFIG_ENTRY_CHANGED, self._entry_changed)
+
+    @callback
+    def _entry_changed(self, _change: Any, entry: Any) -> None:
+        if getattr(entry, "domain", None) == "music_assistant":
+            self.sync()
+
+    def sync(self) -> None:
+        live = masses(self.hass)
+        keys = {id(m) for m in live}
+        for key in [k for k in self.subs if k not in keys]:
+            self._drop(key)
+        for mass in live:
+            self._subscribe(mass)
 
     def ensure(self, mass: Any) -> None:
         live = {id(m) for m in masses(self.hass)}
         for key in [k for k in self.subs if k not in live and k != id(mass)]:
             self._drop(key)
+        self._subscribe(mass)
+
+    def _subscribe(self, mass: Any) -> None:
         if id(mass) in self.subs:
             return
         try:
@@ -88,7 +107,7 @@ class QueueWatcher:
         unsubs: list[Callable[[], None]] = []
         try:
             unsubs.append(mass.subscribe(self._items_handler(mass), EventType.QUEUE_ITEMS_UPDATED))
-            unsubs.append(mass.subscribe(self._queue_handler(key), EventType.QUEUE_UPDATED))
+            unsubs.append(mass.subscribe(self._queue_handler(), EventType.QUEUE_UPDATED))
             media = tuple(getattr(EventType, n) for n in _MEDIA_EVENTS if hasattr(EventType, n))
             if media:
                 unsubs.append(mass.subscribe(self._media_handler(key), media))
@@ -104,27 +123,26 @@ class QueueWatcher:
             except Exception:
                 pass
         self.favorites.pop(key, None)
-        self.listeners.pop(key, None)
 
     @callback
     def unload(self) -> None:
+        self.unsub_entries()
         for key in list(self.subs):
             self._drop(key)
         self.listeners.clear()
 
-    def listen(self, mass: Any, listener: Listener) -> Callable[[], None]:
-        group = self.listeners.setdefault(id(mass), set())
-        group.add(listener)
-        return lambda: group.discard(listener)
+    def listen(self, listener: Listener) -> Callable[[], None]:
+        self.listeners.add(listener)
+        return lambda: self.listeners.discard(listener)
 
-    def _notify(self, key: int, kind: str, qid: str, data: dict[str, Any] | None) -> None:
-        for listener in list(self.listeners.get(key, ())):
+    def _notify(self, kind: str, qid: str, data: dict[str, Any] | None) -> None:
+        for listener in list(self.listeners):
             try:
                 listener(kind, qid, data)
             except Exception as err:
                 _LOGGER.debug("Queue listener failed: %r", err)
 
-    def _queue_handler(self, key: int):
+    def _queue_handler(self):
         def handler(event: Any) -> None:
             qid = getattr(event, "object_id", None)
             data = plain(getattr(event, "data", None)) or {}
@@ -139,7 +157,7 @@ class QueueWatcher:
                     ended = self.ended.setdefault(qid, {})
                     ended[prev] = time.time()
                     _trim(ended)
-            self._notify(key, "queue", qid, data)
+            self._notify("queue", qid, data)
 
         return handler
 
@@ -148,7 +166,7 @@ class QueueWatcher:
             qid = getattr(event, "object_id", None)
             if not qid:
                 return
-            self._notify(id(mass), "items", qid, None)
+            self._notify("items", qid, None)
             dynamic = self.dynamic.get(qid)
             index = None
             cached = self._cached_queue(mass, qid)
@@ -323,7 +341,7 @@ def ws_queue_subscribe(hass: HomeAssistant, connection, msg: dict[str, Any]) -> 
             last[qid] = sig
         connection.send_message(websocket_api.event_message(msg["id"], {"kind": kind, "queue_id": qid}))
 
-    connection.subscriptions[msg["id"]] = watch.listen(mass, forward)
+    connection.subscriptions[msg["id"]] = watch.listen(forward)
     connection.send_result(msg["id"])
 
 
