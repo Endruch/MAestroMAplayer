@@ -1,4 +1,4 @@
-import { P, svg, clamp, esc, THEME_NAMES, THEME_LABELS, DEFAULT_THEME, resolveTheme, openPopup } from '../core/maestro-core.js';
+import { P, svg, clamp, THEME_NAMES, THEME_LABELS, DEFAULT_THEME, resolveTheme, openPopup } from '../core/maestro-core.js';
 import { TAG, TEXT, hasMedia, mediaDuration, livePosition, assetUrl } from './const.js';
 import { BADGE_STYLE } from './styles.js';
 import { powerDown, switchPower, entityOn } from './power.js';
@@ -41,7 +41,7 @@ export class MaestroPlayerBadge extends HTMLElement {
   }
 
   _configure() {
-    this._config = { show_next: true, show_artist: true, show_seek: true, icons: {}, ...this._raw };
+    this._config = { show_next: true, show_artist: true, show_seek: true, ...this._raw };
     this._build();
     if (this._hass) this._update();
   }
@@ -62,17 +62,12 @@ export class MaestroPlayerBadge extends HTMLElement {
     const c = this._config;
     const look = {};
     for (const k of ['theme', 'artwork']) if (c[k] !== undefined) look[k] = c[k];
-    openPopup(this, TAG, { entity: c.entity, icons: c.icons || {}, ...look,
+    openPopup(this, TAG, { entity: c.entity, ...look,
       dsp_inline: c.popup_dsp !== false, library_inline: c.popup_library !== false, queue_inline: c.popup_queue !== false, ...(c.power_entity ? { power_entity: c.power_entity } : {}) });
   }
 
   connectedCallback() { clearInterval(this._timer); this._timer = setInterval(() => this._progress(), 1000); }
   disconnectedCallback() { clearInterval(this._timer); this._popup?.close(); }
-
-  _icon(name, fallback) {
-    const src = this._config.icons?.[name];
-    return src ? `<img src="${esc(src)}" alt="">` : fallback;
-  }
 
   _build() {
     const c = this._config;
@@ -84,8 +79,8 @@ export class MaestroPlayerBadge extends HTMLElement {
         <div class="art"><div class="img" id="img"></div></div>
         <div class="txt" id="txt"><div class="t" id="t"></div><div class="a" id="a" ${c.show_artist ? '' : 'hidden'}></div></div>
         <button class="bb" id="play"></button>
-        <button class="bb" id="next" ${c.show_next ? '' : 'hidden'}>${this._icon('next', svg(P.next))}</button>
-        ${c.power_entity ? `<button class="bb power" id="power">${this._icon('power', svg(P.power))}</button>` : ''}
+        <button class="bb" id="next" ${c.show_next ? '' : 'hidden'}>${svg(P.next)}</button>
+        ${c.power_entity ? `<button class="bb power" id="power">${svg(P.power)}</button>` : ''}
         <div class="seek" id="seek" ${c.show_seek ? '' : 'hidden'}><div class="rail"></div><div class="fill" id="fill"></div></div>
       </div>`;
     const $ = (id) => this.shadowRoot.getElementById(id);
@@ -139,7 +134,7 @@ export class MaestroPlayerBadge extends HTMLElement {
     e.t.textContent = !on ? (a.friendly_name || '') : active ? (m.media_title || '') : t.nothing;
     e.a.textContent = !on ? '' : active ? (m.media_artist || m.media_album_name || '') : (a.friendly_name || '');
     e.a.hidden = !this._config.show_artist || !on;
-    const playHtml = src.state === 'playing' ? this._icon('pause', svg(P.pause)) : this._icon('play', svg(P.play));
+    const playHtml = svg(src.state === 'playing' ? P.pause : P.play);
     if (this._cache.play !== playHtml) { this._cache.play = playHtml; e.play.innerHTML = playHtml; }
     e.play.setAttribute('aria-label', src.state === 'playing' ? t.pause : t.play);
     const pic = active ? (m.entity_picture_local || m.entity_picture) : null;

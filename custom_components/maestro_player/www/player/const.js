@@ -115,20 +115,68 @@ export const fmt = (s) => {
 
 export const ALL_TABS = ['favorites', 'recent', 'frequent', 'playlist', 'artist', 'album', 'track', 'radio', 'podcast', 'audiobook'];
 
-export const DEFAULTS = {
-  show_previous: true,
-  show_eq: true,
-  show_source: true,
-  show_multiroom: true,
-  show_spectrum: true,
-  show_info: true,
-  show_queue: true,
-  sync_group_volume: true,
-  blur: 2,
-  library_limit: 50,
-  source_tabs: ['favorites', 'recent', 'frequent', 'playlist', 'artist', 'album', 'track', 'radio'],
-  provider_tabs: true,
-  show_source_name: true,
-};
+export const DEFAULT_TABS = ['favorites', 'recent', 'frequent', 'playlist', 'artist', 'album', 'track', 'radio'];
 
-export const ICON_KEYS = ['queue', 'info', 'play', 'pause', 'next', 'previous', 'shuffle', 'repeat', 'repeat_one', 'volume', 'mute', 'multiroom', 'source', 'dsp', 'power'];
+export const PLAYER_ITEMS = ['volume', 'mute', 'info', 'source_name', 'artist', 'seek', 'spectrum', 'time', 'previous', 'next', 'shuffle', 'repeat', 'favorite'];
+
+export const MODES = { dsp: ['hidden', 'button', 'section'], library: ['hidden', 'button', 'section'], queue: ['hidden', 'library', 'section'] };
+
+const LEGACY_ITEM = { info: 'show_info', source_name: 'show_source_name', spectrum: 'show_spectrum', previous: 'show_previous' };
+
+const pick = (...v) => v.find((x) => x !== undefined);
+
+const BLUR_MAX = 24;
+
+const blurPx = (s) => Math.round(BLUR_MAX * (Math.min(100, Math.max(0, s)) / 100) ** 2 * 10) / 10;
+
+const blurStrength = (px) => Math.round(Math.min(1, Math.sqrt(Math.max(0, px) / BLUR_MAX)) * 100);
+
+const panelMode = (mode, list, show, inline, fallback) => (list.includes(mode) ? mode : inline ? 'section' : show === false ? 'hidden' : fallback);
+
+export function readConfig(c) {
+  const p = c.player || {}, d = c.dsp || {}, l = c.library || {}, q = c.queue || {}, m = c.multiroom || {}, w = c.power || {}, a = c.appearance || {};
+  const player = Object.fromEntries(PLAYER_ITEMS.map((k) => [k, pick(p[k], c[LEGACY_ITEM[k]], true) !== false]));
+  const shade = Array.isArray(c.shade) ? c.shade : [];
+  const top = pick(c.shade_top, shade[0]), bottom = pick(c.shade_bottom, shade[1]);
+  const fixed = a.overlay !== undefined && a.overlay !== null && a.overlay !== 'auto';
+  const powerEntity = pick(w.entity, c.power_entity);
+  return {
+    entity: c.entity,
+    player,
+    power: { enabled: pick(w.enabled, c.show_power, !!powerEntity) !== false && !!powerEntity, entity: powerEntity },
+    dsp: { mode: panelMode(d.mode, MODES.dsp, c.show_eq, c.dsp_inline, 'button'), collapsible: d.collapsible !== false },
+    library: {
+      mode: panelMode(l.mode, MODES.library, c.show_source, c.library_inline, 'button'), collapsible: l.collapsible !== false,
+      tabs: Array.isArray(l.tabs) ? l.tabs : Array.isArray(c.source_tabs) ? c.source_tabs : undefined,
+      auto_sources: l.tabs === undefined && c.source_tabs === undefined && c.provider_tabs !== false,
+      limit: Number(pick(l.limit, c.library_limit)) || 50,
+    },
+    queue: { mode: panelMode(q.mode, MODES.queue, c.show_queue, c.queue_inline, 'library'), collapsible: q.collapsible !== false },
+    multiroom: {
+      enabled: pick(m.enabled, c.show_multiroom) !== false,
+      players: pick(m.players, c.players) || [],
+      sync_volume: pick(m.sync_volume, c.sync_group_volume) !== false,
+      power: { ...(pick(m.power, c.power_entities) || {}) },
+    },
+    appearance: {
+      theme: pick(a.theme, c.theme), artwork: pick(a.artwork, c.artwork) !== false,
+      blur: a.blur !== undefined ? Number(a.blur) || 0 : c.blur !== undefined ? blurStrength(Number(c.blur) || 0) : 30,
+      shade: a.overlay !== undefined ? (fixed ? [Number(a.overlay), Number(a.overlay)] : []) : [top, bottom].map((x) => (x === undefined ? x : Number(x))),
+    },
+  };
+}
+
+export function flatConfig(r) {
+  const s = r.appearance;
+  return {
+    entity: r.entity, player: r.player,
+    show_power: r.power.enabled, power_entity: r.power.enabled ? r.power.entity : undefined, power_entities: r.multiroom.power,
+    show_eq: r.dsp.mode === 'button', dsp_inline: r.dsp.mode === 'section', dsp_collapsible: r.dsp.collapsible,
+    show_source: r.library.mode === 'button', library_inline: r.library.mode === 'section', library_collapsible: r.library.collapsible,
+    source_tabs: r.library.tabs || DEFAULT_TABS, auto_sources: r.library.auto_sources, library_limit: r.library.limit,
+    show_queue: r.queue.mode === 'library', queue_inline: r.queue.mode === 'section', queue_collapsible: r.queue.collapsible,
+    show_multiroom: r.multiroom.enabled, players: r.multiroom.players, sync_group_volume: r.multiroom.sync_volume,
+    theme: s.theme, artwork: s.artwork, blur: blurPx(s.blur),
+    shade_top: s.shade[0], shade_bottom: s.shade[1],
+  };
+}

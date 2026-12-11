@@ -1,5 +1,5 @@
 import { P, svg, clamp, esc, STYLE_BASE, STYLE_MQ, resolveTheme } from '../core/maestro-core.js';
-import { TAG, SPEAKERS_SVG, LIBRARY_SVG, EQ_SVG, TEXT, maSvg, hasMedia, fmt, DEFAULTS, mediaDuration, livePosition, assetUrl } from './const.js';
+import { TAG, SPEAKERS_SVG, LIBRARY_SVG, EQ_SVG, TEXT, maSvg, hasMedia, fmt, PLAYER_ITEMS, readConfig, flatConfig, mediaDuration, livePosition, assetUrl } from './const.js';
 import { PLAYER_STYLE } from './styles.js';
 import { MaMixin, togglePlayback } from './ma.js';
 import { PowerMixin } from './power.js';
@@ -70,15 +70,12 @@ export class MaestroPlayerCard extends HTMLElement {
     const home = config.entity;
     const saved = this._savedTarget();
     const active = saved && (!this._hass || this._usable(saved)) ? saved : home;
-    const power = { ...(config.power_entities || {}), ...(config.power_entity ? { [home]: config.power_entity } : {}) };
-    this._config = { ...DEFAULTS, icons: {}, ...config, entity: active, power_entities: power };
+    const cfg = flatConfig(readConfig(config));
+    const power = { ...cfg.power_entities, ...(cfg.power_entity ? { [home]: cfg.power_entity } : {}) };
+    this._config = { ...cfg, entity: active, power_entities: power };
     if (active !== home) {
       if (power[active]) this._config.power_entity = power[active];
       else delete this._config.power_entity;
-    }
-    if (Array.isArray(config.shade)) {
-      if (config.shade_top === undefined) this._config.shade_top = config.shade[0];
-      if (config.shade_bottom === undefined) this._config.shade_bottom = config.shade[1];
     }
     if (this._config.entity !== this._playerKey) { this._playerKey = this._config.entity; this._resetPlayerState(); }
     this._dspLoaded = false;
@@ -211,11 +208,6 @@ export class MaestroPlayerCard extends HTMLElement {
     return this._hass.callService('media_player', service, { entity_id: entity, ...data });
   }
 
-  _icon(name, fallback) {
-    const src = this._config.icons?.[name];
-    return src ? `<img src="${esc(src)}" alt="" draggable="false">` : fallback;
-  }
-
   _url(u) { return assetUrl(this._hass, u); }
 
   _secKey() { return `maestro-player-sections:${this._config.entity}`; }
@@ -239,16 +231,20 @@ export class MaestroPlayerCard extends HTMLElement {
   _build() {
     const c = this._config;
     try { this._secCollapsed = JSON.parse(localStorage.getItem(this._secKey()) || '{}') || {}; } catch (_) { this._secCollapsed = {}; }
+    const fold = { dsp: c.dsp_collapsible, lib: c.library_collapsible, queue: c.queue_collapsible };
+    for (const [k, v] of Object.entries(fold)) if (!v) delete this._secCollapsed[k];
     const sec = (name, label, body, raw) => {
       const closed = !!this._secCollapsed[name];
+      const head = `<span class="sec-name">${raw ? label : esc(label)}</span>`;
       return `<div class="sec${closed ? ' closed' : ''}" data-sec="${name}">
-        <button class="sec-toggle" title="${esc(closed ? TEXT.expand : TEXT.collapse)}" aria-expanded="${!closed}"><span class="sec-name">${raw ? label : esc(label)}</span><svg viewBox="0 0 24 24"><path d="${P.chevron}"/></svg></button>
+        ${fold[name] ? `<button class="sec-toggle" title="${esc(closed ? TEXT.expand : TEXT.collapse)}" aria-expanded="${!closed}">${head}<svg viewBox="0 0 24 24"><path d="${P.chevron}"/></svg></button>` : `<div class="sec-toggle fixed">${head}</div>`}
         <div class="sec-body"><div class="sec-in">${body}</div></div>
       </div>`;
     };
+    const pl = c.player;
     const th = resolveTheme(c);
     this._theme = th;
-    const cls = th.cls;
+    const cls = [th.cls, ...PLAYER_ITEMS.filter((k) => !pl[k]).map((k) => `hide-${k}`)].join(' ');
     this.shadowRoot.innerHTML = `
       <style>${STYLE_BASE}${PLAYER_STYLE}${STYLE_MQ}</style>
       <ha-card id="card" class="${cls}" style="--mmp-blur:${Number(c.blur) || 0}px;${th.vars}">
@@ -257,16 +253,16 @@ export class MaestroPlayerCard extends HTMLElement {
         <div class="content">
           <div class="top">
             <div class="top-left">
-              <button class="source" id="sourceBtn" title="${esc(TEXT.sources)}" ${c.show_source && !c.library_inline ? '' : 'hidden'}><span class="src-icon">${this._icon('source', LIBRARY_SVG)}</span></button>
-              ${c.show_eq && !c.dsp_inline ? `<button class="btn sm toggle" id="eqBtn">${this._icon('dsp', EQ_SVG)}</button>` : ''}
-              ${c.show_info ? `<button class="btn sm infobtn" id="infoBtn" hidden>${this._icon('info', svg(P.info))}</button>` : ''}
-              ${c.show_source_name !== false ? '<span class="srcname" id="srcName" hidden></span>' : ''}
+              <button class="source" id="sourceBtn" title="${esc(TEXT.sources)}" ${c.show_source && !c.library_inline ? '' : 'hidden'}><span class="src-icon">${LIBRARY_SVG}</span></button>
+              ${c.show_eq && !c.dsp_inline ? `<button class="btn sm toggle" id="eqBtn">${EQ_SVG}</button>` : ''}
+              ${pl.info ? `<button class="btn sm infobtn" id="infoBtn" hidden>${svg(P.info)}</button>` : ''}
+              ${pl.source_name ? '<span class="srcname" id="srcName" hidden></span>' : ''}
             </div>
             <div class="top-right">
               <button class="btn sm" id="muteBtn"></button>
               <div class="slider" id="vol"><div class="rail"><div class="fill"></div></div><div class="knob"></div></div>
               <span class="divider" id="roomsDiv" ${c.show_multiroom ? '' : 'hidden'}></span>
-              <button class="btn sm" id="roomsBtn" ${c.show_multiroom ? '' : 'hidden'}>${this._icon('multiroom', SPEAKERS_SVG)}</button>
+              <button class="btn sm" id="roomsBtn" ${c.show_multiroom ? '' : 'hidden'}>${SPEAKERS_SVG}</button>
               ${this._hasPower() ? '<span class="divider" id="pwDiv"></span><span class="pw-space"></span>' : ''}
             </div>
           </div>
@@ -280,18 +276,18 @@ export class MaestroPlayerCard extends HTMLElement {
             <div class="cside l">
               <button class="mc fav" id="favBtn" title="${esc(TEXT.favorite)}" hidden>${maSvg('heart')}</button>
               <button class="mc" id="shuffleBtn"></button>
-              ${c.show_previous ? `<button class="mc" id="prevBtn">${this._icon('previous', maSvg('prev'))}</button>` : ''}
+              <button class="mc" id="prevBtn">${maSvg('prev')}</button>
             </div>
             <button class="mplay" id="playBtn"></button>
             <div class="cside r">
-              <button class="mc" id="nextBtn">${this._icon('next', maSvg('next'))}</button>
+              <button class="mc" id="nextBtn">${maSvg('next')}</button>
               <button class="mc" id="repeatBtn"></button>
             </div>
           </div>
         </div>
         <div class="panel" id="panel"></div>
-        ${this._hasPower() ? `<button class="btn sm power" id="powerBtn">${this._icon('power', svg(P.power))}</button>` : ''}
-        ${this._hasPower() && c.show_multiroom ? `<button class="btn sm roomsoff" id="roomsOff">${this._icon('multiroom', SPEAKERS_SVG)}</button><span class="divider roomsoff-div" id="roomsOffDiv"></span>` : ''}
+        ${this._hasPower() ? `<button class="btn sm power" id="powerBtn">${svg(P.power)}</button>` : ''}
+        ${this._hasPower() && c.show_multiroom ? `<button class="btn sm roomsoff" id="roomsOff">${SPEAKERS_SVG}</button><span class="divider roomsoff-div" id="roomsOffDiv"></span>` : ''}
         </div>
         ${c.dsp_inline ? sec('dsp', TEXT.dsp, '<div class="dsp-inline" id="dspInline"></div>') : ''}
         ${c.library_inline ? sec('lib', TEXT.library, '<div class="panel open p-src inline-sec" id="libInline"></div>') : ''}
@@ -319,7 +315,8 @@ export class MaestroPlayerCard extends HTMLElement {
     if (this._els.roomsOff) this._els.roomsOff.onclick = () => this._togglePanel('rooms');
     if (this._els.eqBtn) this._els.eqBtn.onclick = () => this._togglePanel('eq');
     this.shadowRoot.querySelectorAll('.sec').forEach((box) => {
-      box.querySelector('.sec-toggle').onclick = () => this._setCollapsed(box.dataset.sec, !this._secCollapsed[box.dataset.sec]);
+      const tg = box.querySelector('button.sec-toggle');
+      if (tg) tg.onclick = () => this._setCollapsed(box.dataset.sec, !this._secCollapsed[box.dataset.sec]);
     });
     this._els.muteBtn.onclick = () => this._muteAll();
     this._els.shuffle.onclick = () => this._queueToggle('shuffle', () => ({ shuffle: !this._shown()?.attributes.shuffle }));
@@ -473,23 +470,22 @@ export class MaestroPlayerCard extends HTMLElement {
     e.card.classList.toggle('na', na);
     this._text(e.title, active ? (a.media_title || '') : na ? t.unavailable : t.nothing);
     this._text(e.artist, active ? (a.media_artist || a.media_album_name || '') : (own.friendly_name || ''));
-    this._watchWave(active && this._config.show_spectrum !== false ? src : null);
+    this._watchWave(active && this._config.player.spectrum && this._config.player.seek ? src : null);
 
     const playing = src.state === 'playing';
-    this._html('play', e.play, playing ? this._icon('pause', maSvg('pause')) : this._icon('play', maSvg('play')));
+    this._html('play', e.play, playing ? maSvg('pause') : maSvg('play'));
     this._label(e.play, playing ? t.pause : t.play);
     e.shuffle.setAttribute('aria-pressed', String(!!a.shuffle));
     e.shuffle.classList.toggle('on', !!a.shuffle);
-    this._html('shuffle', e.shuffle, this._icon('shuffle', maSvg(a.shuffle ? 'shuffleOn' : 'shuffleOff')));
+    this._html('shuffle', e.shuffle, maSvg(a.shuffle ? 'shuffleOn' : 'shuffleOff'));
     const rep = a.repeat || 'off';
     e.repeat.classList.toggle('on', rep !== 'off');
     this._label(e.repeat, rep === 'one' ? t.repeatOne : rep === 'all' ? t.repeatAll : t.repeat);
     e.repeat.setAttribute('aria-pressed', String(rep !== 'off'));
-    this._html('repeat', e.repeat, rep === 'one' ? this._icon('repeat_one', maSvg('repeatOne'))
-      : this._icon('repeat', maSvg(rep === 'all' ? 'repeat' : 'repeatOff')));
+    this._html('repeat', e.repeat, maSvg(rep === 'one' ? 'repeatOne' : rep === 'all' ? 'repeat' : 'repeatOff'));
     this._watchFavorite(active ? a.media_content_id : null);
     const muted = this._groupMuted();
-    this._html('mute', e.muteBtn, muted ? this._icon('mute', svg(P.mute)) : this._icon('volume', svg(P.volume)));
+    this._html('mute', e.muteBtn, muted ? svg(P.mute) : svg(P.volume));
     this._label(e.muteBtn, muted ? t.unmute : t.mute);
     e.muteBtn.classList.toggle('muted', muted);
     if (this._volFrac == null) this._setSlider(e.vol, clamp(+own.volume_level || 0));
@@ -501,7 +497,7 @@ export class MaestroPlayerCard extends HTMLElement {
       e.rooms.hidden = !multi && !this._unlinkMode;
       e.roomsDiv.hidden = e.rooms.hidden;
       if (!multi && this._panel === 'rooms') this._togglePanel('rooms');
-      this._html('rooms', e.rooms, this._unlinkMode ? svg(P.link) : this._icon('multiroom', SPEAKERS_SVG));
+      this._html('rooms', e.rooms, this._unlinkMode ? svg(P.link) : SPEAKERS_SVG);
       e.rooms.classList.toggle('link', this._unlinkMode);
       e.rooms.classList.toggle('on', this._unlinkMode);
       const others = !this._unlinkMode && this._othersPlaying(players);

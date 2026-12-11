@@ -123,11 +123,10 @@ ha-card{position:relative;display:block;overflow:hidden;isolation:isolate;contai
 .btn:hover{background:rgba(var(--mmp-fg-rgb),.12)}
 .btn:active{transform:scale(.92)}
 .btn svg{width:24px;height:24px;fill:currentColor}
-.btn img{width:24px;height:24px;object-fit:contain}
 .btn.sm{width:34px;height:34px}
-.btn.sm svg,.btn.sm img{width:20px;height:20px}
+.btn.sm svg{width:20px;height:20px}
 .btn.xs{width:28px;height:28px}
-.btn.xs svg,.btn.xs img{width:17px;height:17px}
+.btn.xs svg{width:17px;height:17px}
 .rail{position:absolute;left:0;right:0;top:50%;height:4px;margin-top:-2px;border-radius:2px;background:rgba(var(--mmp-fg-rgb),.28);overflow:hidden}
 .fill{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--mmp-accent);border-radius:2px}
 .knob{position:absolute;top:50%;left:0;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;

@@ -11,7 +11,7 @@ export class LibraryMixin {
     const tabs = this._tabList();
     if (!tabs.includes(this._tab)) this._tab = tabs[0];
     const qBtn = this._config.show_queue !== false && !this._config.queue_inline
-      ? `<button class="qopen" id="qOpen" title="${esc(t.queue)}">${this._icon('queue', QUEUE_SVG)}<span class="qname">${esc(t.queue)}</span><span class="qcount" id="qCount">${this._queueLen || ''}</span></button>` : '';
+      ? `<button class="qopen" id="qOpen" title="${esc(t.queue)}">${QUEUE_SVG}<span class="qname">${esc(t.queue)}</span><span class="qcount" id="qCount">${this._queueLen || ''}</span></button>` : '';
     this._libPanel().innerHTML = `
       <div class="libcol">
         <div class="lbar"><div class="ltop" id="ltop">
@@ -58,7 +58,7 @@ export class LibraryMixin {
     this._loadLib(this._tab);
     if (this._libQueue && qOpen) this._setLibQueue(true);
     else this._libQueue = false;
-    const wantsSources = this._config.provider_tabs !== false || (this._config.source_tabs || []).some((x) => x.startsWith(PROV));
+    const wantsSources = this._config.auto_sources || (this._config.source_tabs || []).some((x) => x.startsWith(PROV));
     if (wantsSources && this._providers === undefined) {
       this._providers = null;
       const gen = this._gen;
@@ -73,7 +73,7 @@ export class LibraryMixin {
     const listed = this._config.source_tabs || [];
     const have = new Set((this._providers || []).map((p) => PROV + p.instance_id));
     const tabs = listed.filter((x) => TABS[x] || have.has(x));
-    if (!Array.isArray(this._raw?.source_tabs) && this._config.provider_tabs !== false) {
+    if (this._config.auto_sources) {
       for (const id of have) if (!tabs.includes(id)) tabs.push(id);
     }
     return tabs;

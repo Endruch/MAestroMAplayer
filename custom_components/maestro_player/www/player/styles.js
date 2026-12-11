@@ -8,7 +8,7 @@ export const PLAYER_STYLE = `
 .source:hover{background:rgba(var(--mmp-fg-rgb),.12)}
 .source:active{transform:scale(.92)}
 .src-icon{width:20px;height:20px;display:grid;place-items:center}
-.src-icon svg,.src-icon img{width:20px;height:20px;fill:currentColor;object-fit:contain;display:block}
+.src-icon svg{width:20px;height:20px;fill:currentColor;display:block}
 .top-right{display:flex;align-items:center;justify-content:flex-end;gap:2px;flex:1;min-width:0}
 .slider{position:relative;height:22px;cursor:pointer;touch-action:pan-y}
 .slider:hover .knob,.slider.drag .knob{transform:scale(1.3)}
@@ -37,7 +37,6 @@ export const PLAYER_STYLE = `
   color:rgba(var(--mmp-fg-rgb),.62);transition:color .2s,opacity .2s;-webkit-tap-highlight-color:transparent}
 .mc:hover,.mc:focus-visible{color:var(--mmp-fg);outline:none}
 .mc svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.mc img{width:20px;height:20px;object-fit:contain}
 .mc.on,.mc.on:hover{color:var(--mmp-fg);position:relative}
 .mc.on::after{content:'';position:absolute;left:50%;bottom:5px;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:currentColor}
 .mc.fav.on::after{display:none}
@@ -49,7 +48,6 @@ export const PLAYER_STYLE = `
 .mplay:hover{opacity:.9}
 .mplay:active{transform:scale(.94)}
 .mplay svg{width:24px;height:24px;fill:currentColor;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.mplay img{width:24px;height:24px;object-fit:contain}
 .pw-space{width:34px;height:34px;flex:none}
 .dsp-inline{position:relative;display:flex;height:196px;border-top:1px solid rgba(var(--mmp-fg-rgb),.1);transition:filter .4s,opacity .4s}
 .dsp-inline .eq{padding-bottom:10px}
@@ -139,7 +137,7 @@ export const PLAYER_STYLE = `
 .lclear[hidden]{display:none}
 .lsearch .lclear svg{width:14px;height:14px;opacity:.9}
 .qopen:hover{background:rgba(var(--mmp-fg-rgb),.14)}
-.qopen svg,.qopen img{flex:none;width:17px;height:17px;fill:currentColor;object-fit:contain}
+.qopen svg{flex:none;width:17px;height:17px;fill:currentColor}
 .qcount{flex:none;font-size:11px;opacity:.7;font-variant-numeric:tabular-nums}
 .qcount:empty{display:none}
 .qopen.on{background:var(--mmp-accent);color:var(--mmp-on-accent);border-color:var(--mmp-fg);font-weight:600}
@@ -284,9 +282,11 @@ export const PLAYER_STYLE = `
 .eq.disabled .eq-bands{opacity:.55}
 .sec{border-top:1px solid rgba(var(--mmp-fg-rgb),.1);background:rgba(var(--mmp-shade-rgb),.55);-webkit-backdrop-filter:blur(18px) saturate(1.2);backdrop-filter:blur(18px) saturate(1.2)}
 .off .sec{display:none}
+.hide-volume #vol,.hide-mute #muteBtn,.hide-volume.hide-mute #roomsDiv,.hide-artist .artist,.hide-seek .seek,.hide-time .times,.hide-previous #prevBtn,.hide-next #nextBtn,.hide-shuffle #shuffleBtn,.hide-repeat #repeatBtn,.hide-favorite #favBtn{visibility:hidden!important;pointer-events:none!important}
 .sec-toggle{display:flex;align-items:center;gap:6px;width:100%;height:26px;margin:0;padding:0 10px 0 14px;border:0;background:none;color:inherit;cursor:pointer;
   font:inherit;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;opacity:.6;transition:opacity .2s,background .2s}
-.sec-toggle:hover{opacity:1;background:rgba(var(--mmp-fg-rgb),.06)}
+.sec-toggle.fixed{cursor:default}
+.sec-toggle:not(.fixed):hover{opacity:1;background:rgba(var(--mmp-fg-rgb),.06)}
 .sec-name{flex:1;display:flex;align-items:center;gap:6px;text-align:left}
 .sec-toggle svg{flex:none;width:18px;height:18px;fill:currentColor;transform:rotate(180deg);transition:transform .3s}
 .sec.closed .sec-toggle svg{transform:none}
@@ -353,7 +353,7 @@ export const BADGE_STYLE = `
 .bb{flex:none;display:grid;place-items:center;width:28px;height:28px;border-radius:50%;border:0;padding:0;background:none;color:inherit;cursor:pointer;transition:background .15s,transform .1s}
 .bb:hover{background:rgba(var(--mmp-fg-rgb),.15)}
 .bb:active{transform:scale(.9)}
-.bb svg,.bb img{width:18px;height:18px;fill:currentColor;object-fit:contain}
+.bb svg{width:18px;height:18px;fill:currentColor}
 .power.on{color:var(--mmp-on);filter:drop-shadow(0 0 4px rgba(var(--mmp-on-rgb),.7))}
 .power.pending{animation:pw 1s ease-in-out infinite}
 @keyframes pw{50%{opacity:.35}}

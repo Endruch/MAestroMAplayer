@@ -63,7 +63,7 @@ export class InfoMixin {
   }
 
   _scheduleInfo(uri) {
-    if (!this._config.show_info || !this._els.info) return;
+    if (!this._config.player.info || !this._els.info) return;
     this._els.info.hidden = !uri;
     if (uri === this._infoUri) return;
     this._infoUri = uri;
