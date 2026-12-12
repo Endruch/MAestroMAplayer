@@ -70,7 +70,7 @@ export class DspMixin {
       <div class="eq" id="eq">
         <div class="eq-bar">
           <button class="pill" id="eqPower"><span class="stack"><span data-v="on">EQ ${t.on}</span><span data-v="off">EQ ${t.off}</span></span></button>
-          <button class="pill" id="eqAuto" title="${esc(t.autoHint)}">${esc(t.auto)}</button>
+          <button class="pill" id="eqAuto" title="${esc(t.autoHint)}"><span class="stack"><span data-v="auto">${esc(t.auto)}</span><span data-v="manual">${esc(t.manual)}</span></span></button>
           <div class="preset">
             <button class="btn xs" id="prePrev"><svg viewBox="0 0 24 24" style="transform:rotate(90deg)"><path d="${P.chevron}"/></svg></button>
             <span class="pname stack" id="pname"></span>
@@ -133,7 +133,12 @@ export class DspMixin {
     const state = this._eq.enabled ? 'on' : 'off';
     power.querySelectorAll('.stack>span').forEach((x) => x.classList.toggle('on', x.dataset.v === state));
     power.classList.toggle('on', this._eq.enabled);
-    this.shadowRoot.getElementById('eqAuto')?.classList.toggle('on', !!this._auto);
+    const auto = this.shadowRoot.getElementById('eqAuto');
+    if (auto) {
+      const mode = this._auto ? 'auto' : 'manual';
+      auto.querySelectorAll('.stack>span').forEach((x) => x.classList.toggle('on', x.dataset.v === mode));
+      auto.classList.toggle('on', !!this._auto);
+    }
     const pi = this._presetIndex();
     const pn = this.shadowRoot.getElementById('pname');
     pn.querySelectorAll(':scope>span').forEach((x) => x.classList.toggle('on', x.dataset.v === (pi >= 0 ? String(pi) : 'custom')));

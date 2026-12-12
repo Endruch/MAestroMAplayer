@@ -124,6 +124,18 @@ def with_preset(config: dict[str, Any] | None, gains: tuple[float, ...]) -> dict
     return {"output_gain": 0, **base, "enabled": True, "filters": filters}
 
 
+def overridden(config: dict[str, Any] | None, preset: str | None) -> bool:
+    gains = PRESETS.get(preset or "")
+    filters = (config or {}).get("filters") or []
+    peq = next((f for f in filters if isinstance(f, dict) and f.get("type") == "parametric_eq"), None)
+    if gains is None or peq is None:
+        return False
+    if not config.get("enabled", True) or not peq.get("enabled", True):
+        return True
+    found = {b.get("frequency"): b.get("gain") or 0 for b in peq.get("bands") or [] if isinstance(b, dict)}
+    return any(abs(found.get(f, 0) - g) > 0.05 for f, g in zip(FREQS, gains))
+
+
 class AutoDsp:
 
     def __init__(self, hass: HomeAssistant) -> None:
@@ -208,6 +220,12 @@ class AutoDsp:
             return
         try:
             current = plain(await mass.send_command("config/players/dsp/get", player_id=player_id)) or {}
+            if entity_id not in self.players:
+                return
+            if overridden(current, self.players[entity_id]):
+                self.tasks.pop(entity_id, None)
+                self.set([entity_id], False)
+                return
             config = with_preset(current, PRESETS[preset])
             if entity_id not in self.players:
                 return

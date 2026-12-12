@@ -48,6 +48,7 @@ _FAV_PAGE = 500
 _FAV_MAX = 20000
 _LIBRARY_LISTS = {"track": "tracks", "radio": "radios", "album": "albums", "artist": "artists",
                   "playlist": "playlists", "podcast": "podcasts", "audiobook": "audiobooks"}
+LOCKED = "Played and playing tracks can't be changed while music plays"
 _MEDIA_EVENTS = ("MEDIA_ITEM_ADDED", "MEDIA_ITEM_UPDATED", "MEDIA_ITEM_DELETED", "FAVORITE_UPDATED")
 
 Listener = Callable[[str, str, dict[str, Any] | None], None]
@@ -467,11 +468,15 @@ async def ws_queue_action(hass: HomeAssistant, connection, msg: dict[str, Any]) 
             new = items[:at] + items[at + 1:]
         else:
             dest = max(0, min(len(items) - 1, at + shift))
-            if free and dest >= lowest:
-                await mass.send_command("player_queues/move_item", queue_id=qid, queue_item_id=item, pos_shift=shift)
+            if free:
+                await mass.send_command(
+                    "player_queues/move_item", queue_id=qid, queue_item_id=item, pos_shift=shift if dest >= lowest else 0
+                )
                 return {"ok": True}
             new = items[:at] + items[at + 1:]
             new.insert(dest, items[at])
+        if val(queue.get("state")) in ("playing", "paused"):
+            raise HomeAssistantError(LOCKED)
         await _rebuild_queue(mass, qid, queue, items, new)
         return {"ok": True, "rebuilt": True}
 

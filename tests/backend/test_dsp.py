@@ -177,6 +177,42 @@ class AutoDspTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.saves(), [])
         self.assertEqual(self.auto.players[LIVING], "Rock")
 
+    async def test_outside_edit_switches_to_manual(self):
+        self.auto.set([LIVING], True)
+        await self.settle()
+        peq = next(f for f in self.configs["uid_living"]["filters"] if f["type"] == "parametric_eq")
+        peq["bands"][0]["gain"] = 3
+        self.hass.update(LIVING, media_content_id="library://track/jazz")
+        await self.settle()
+        self.assertNotIn(LIVING, self.auto.players)
+        self.assertEqual(len(self.saves()), 1)
+        self.assertEqual(self.gains()[0], 3)
+        self.assertEqual(self.hass.storage[dsp._DATA], {"players": {}})
+
+    async def test_outside_disable_switches_to_manual(self):
+        self.auto.set([LIVING], True)
+        await self.settle()
+        self.configs["uid_living"]["enabled"] = False
+        self.hass.update(LIVING, media_content_id="library://track/jazz")
+        await self.settle()
+        self.assertNotIn(LIVING, self.auto.players)
+        self.assertEqual(len(self.saves()), 1)
+
+    async def test_enabling_auto_over_manual_edit_applies_preset(self):
+        self.configs["uid_living"] = dsp.with_preset({}, (3, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+        self.auto.set([LIVING], True)
+        await self.settle()
+        self.assertEqual(self.gains(), dsp.PRESETS["Rock"])
+        self.assertEqual(self.auto.players[LIVING], "Rock")
+
+    def test_override_detection(self):
+        rock = dsp.with_preset({}, dsp.PRESETS["Rock"])
+        self.assertFalse(dsp.overridden(rock, "Rock"))
+        self.assertFalse(dsp.overridden(rock, "Unknown"))
+        self.assertTrue(dsp.overridden(rock, "Pop"))
+        self.assertFalse(dsp.overridden(rock, ""))
+        self.assertFalse(dsp.overridden({}, "Rock"))
+
     async def test_idle_player_is_left_alone(self):
         self.auto.set([KITCHEN], True)
         await asyncio.sleep(0.05)

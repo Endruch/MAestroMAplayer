@@ -120,8 +120,9 @@ export class QueueMixin {
   }
 
   _qState(it) {
-    const cur = this._queue.current_index;
-    return { past: cur != null && it.index < cur, current: it.index === cur };
+    const q = this._queue;
+    const cur = q.current_index;
+    return { past: cur != null && it.index < cur, current: it.index === cur, locked: q.boundary != null && it.index <= q.boundary };
   }
 
   _queueRowHtml(it, st, q) {
@@ -135,12 +136,12 @@ export class QueueMixin {
     const art = (st.current && it.media_type === 'radio' && q.stream?.image) || img;
     const canFav = !q.dynamic && !!it.uri && it.uri.includes('://');
     return `<div class="srow qrow${st.past ? ' past' : ''}${st.current ? ' cur' : ''}${it.available ? '' : ' na'}">
-        <span class="q-grip" title="${esc(t.drag)}">${svg(GRIP_P)}</span>
+        ${st.locked ? '<span class="q-grip off"></span>' : `<span class="q-grip" title="${esc(t.drag)}">${svg(GRIP_P)}</span>`}
         <div class="s-art" ${bgStyle(art && this._url(art))}>${art ? '' : svg(P.note)}</div>
         <div class="s-text"><div class="s-name" title="${esc(it.name)}">${esc(it.name)}</div><div class="s-artist">${esc(sub)}</div></div>
         <span class="s-time">${it.duration ? fmt(it.duration) : ''}</span>
         ${canFav ? `<button class="q-btn q-fav${it.favorite ? ' on' : ''}" title="${esc(t.favorite)}">${svg(it.favorite ? HEART_P : HEART_OUT_P)}</button>` : q.dynamic ? '' : '<span class="q-btn off"></span>'}
-        <button class="q-btn q-del" title="${esc(t.remove)}">${svg(CLOSE_P)}</button>
+        ${st.locked ? '<span class="q-btn off"></span>' : `<button class="q-btn q-del" title="${esc(t.remove)}">${svg(CLOSE_P)}</button>`}
       </div>`;
   }
 
@@ -229,7 +230,7 @@ export class QueueMixin {
         .finally(() => this._loadQueue());
       setTimeout(() => this._paintQueue(), 180);
     };
-    const grip = row.querySelector('.q-grip');
+    const grip = row.querySelector('.q-grip:not(.off)');
     if (grip) grip.onpointerdown = (e) => this._dragQueueRow(e, row, it);
   }
 
@@ -239,6 +240,7 @@ export class QueueMixin {
     const list = this.shadowRoot.getElementById('qList');
     const rows = [...list.querySelectorAll('.qrow')];
     const from = rows.indexOf(row);
+    const first = Math.max(0, rows.findIndex((r) => !this._qState(this._queue.items[+r.dataset.i]).locked));
     const h = row.offsetHeight;
     const y0 = e.clientY;
     const top0 = list.scrollTop;
@@ -248,7 +250,7 @@ export class QueueMixin {
     row.setPointerCapture(e.pointerId);
     const move = (ev) => {
       const dy = ev.clientY - y0 + (list.scrollTop - top0);
-      to = Math.max(0, Math.min(rows.length - 1, from + Math.round(dy / h)));
+      to = Math.max(first, Math.min(rows.length - 1, from + Math.round(dy / h)));
       row.style.transform = `translateY(${dy}px)`;
       rows.forEach((r, i) => {
         if (r === row) return;

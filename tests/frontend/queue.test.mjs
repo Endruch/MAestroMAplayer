@@ -91,3 +91,11 @@ test('rejected unsubscribe during disconnect does not throw', async () => {
   assert.doesNotThrow(() => c._queueLive(false));
   await tick();
 });
+
+test('played, playing and buffered tracks cannot be dragged or removed', () => {
+  const c = card(() => Promise.resolve(() => {}));
+  c._queue = { current_index: 2, boundary: 3 };
+  assert.deepEqual([0, 2, 3, 4].map((index) => c._qState({ index }).locked), [true, true, true, false]);
+  c._queue = { current_index: 2, boundary: null };
+  assert.equal(c._qState({ index: 2 }).locked, false);
+});
