@@ -8,6 +8,7 @@ import { bindKnob } from './knob.js';
 import { withMedia } from './media.js';
 import { arrange } from './views.js';
 import { withRooms } from './rooms.js';
+import { inDialog, showcase } from './showcase.js';
 import { SAVER_STYLE, Saver, saverHtml } from './saver/index.js';
 import { SKIN } from './skins/index.js';
 import { STAGE_STYLE, Stage } from './stage.js';
@@ -60,18 +61,26 @@ export class MaestroKioskCard extends withRooms(withMedia(MaestroPlayerCard)) {
   get preview() { return !!this._preview; }
 
   set preview(on) {
+    if (on || this._preview) this._closeSaver();
     this._preview = on;
-    if (on) this._closeSaver();
     this._place();
+    this._showcase();
+  }
+
+  _showcase() {
+    if (!this.preview) return;
+    if (showcase.on && this._kiosk.screensaver && inDialog(this)) this._openSaver(); else this._closeSaver();
   }
 
   connectedCallback() {
     super.connectedCallback();
+    showcase.add(this);
     this._place();
   }
 
   disconnectedCallback() {
     super.disconnectedCallback();
+    showcase.remove(this);
     this._menus = false;
     this._place();
   }
@@ -160,7 +169,7 @@ export class MaestroKioskCard extends withRooms(withMedia(MaestroPlayerCard)) {
   }
 
   _openSaver() {
-    if (this._saver.on || !this._hass) return;
+    if (!this._saver || this._saver.on || !this._hass) return;
     this._saver.open();
     this._menus = false;
     this._place();
@@ -249,6 +258,7 @@ export class MaestroKioskCard extends withRooms(withMedia(MaestroPlayerCard)) {
     this._els.card.classList.toggle('playing', !!playing);
     this._fitTitle();
     if (this._state() && this._els.roomList) this._paintRooms();
+    this._showcase();
     if (this._saver.on) this._saver.sync();
   }
 

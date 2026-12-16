@@ -32,7 +32,7 @@ export const TEXT = {
   right_bottom: 'Right side, bottom section',
   left: 'Left side without multiroom',
   h_left: 'Shown in place of the room list when there is only one player or multiroom is off. The other two views take the right side, one per section.',
-  h_right_bottom: 'Several views in one section are switched with tabs. A view belongs to one section: picking it in the other one moves it. Picking the only view of the other section swaps the two.',
+  h_right_top: 'Several views in one section are switched with tabs. A view belongs to one section: picking it in the other one moves it. Picking the only view of the other section swaps the two.',
   info: 'Info',
   library: 'Library',
   playlist: 'Playlist',
