@@ -11,7 +11,13 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/Endruch/MAestroMAplayer?style=for-the-badge&color=C3B1D5" alt="License"></a>
 </p>
 
-MAestro Player is a custom Lovelace card and Home Assistant integration for controlling Music Assistant players. It provides playback controls, queue management, library browsing, search, synchronized lyrics, and multiroom grouping with per-room volume. The card exposes Music Assistant's 10-band equalizer with manual adjustment and genre-based automatic presets; automatic preset switching runs server-side and does not require an open dashboard. Amplifier or receiver power is controlled through Home Assistant entities. All communication with Music Assistant goes through the bundled integration; no tokens or direct connection are required. The card is configured in the visual editor and supports 15 color palettes with artwork-based backgrounds.
+MAestro Player is a Home Assistant integration with Lovelace cards for controlling Music Assistant players. It includes two cards and a badge:
+
+- **MAestro Player**: a dashboard card with playback controls, queue management, library browsing, search, synchronized lyrics and multiroom grouping with per-room volume.
+- **MAestro Kiosk**: a full-screen player card for a dedicated dashboard or a wall-mounted tablet in kiosk mode.
+- **MAestro Player (badge)**: a compact player for the dashboard badge area that opens the full player in a popup.
+
+The cards expose Music Assistant's 10-band equalizer with manual adjustment and genre-based automatic presets; automatic preset switching runs server-side and does not require an open dashboard. Amplifier or receiver power is controlled through Home Assistant entities. All communication with Music Assistant goes through the bundled integration; no tokens or direct connection are required. The cards are configured in the visual editor and support 15 color palettes with artwork-based backgrounds.
 
 <p align="center"><img src="images/badge-popup.png" width="460" alt="MAestro Player"></p>
 
@@ -75,6 +81,49 @@ appearance:
 | `appearance.artwork` | `true` | Current track artwork as the card background. `false`: plain palette background. |
 | `appearance.blur` | `30` | Artwork blur strength. Range: `0` (sharp)–`100` (color wash). |
 | `appearance.overlay` | `auto` | Artwork overlay. `auto`: opacity selected per artwork for text contrast. Number `0`–`1`: fixed opacity, `1` is solid palette color. |
+
+
+
+Kiosk card
+MAestro Kiosk
+
+custom:maestro-kiosk is a full-screen player for a dedicated dashboard or a wall-mounted tablet running in kiosk mode. It uses the same backend and Music Assistant connection as the player card and fills the whole screen with one layout.
+
+Layout and controls:
+
+Cassette skin: track title, artist and music source on the cassette label, spinning reels during playback.
+Two VU meters, tape counter and seek bar with elapsed time.
+Transport row: favorite, shuffle, previous, play/pause, next, repeat.
+Equalizer row: DSP on/off, automatic preset by genre, preset selector, reset and 10-band equalizer with preamp.
+Multiroom panel: room list with grouping, per-room volume and per-room power. With a single player or multiroom disabled, the left side shows the track info, library or playlist instead.
+Volume knob, mute and track info buttons.
+Right side: two sections, each holding one or more views (track info, library, playlist) switched with tabs.
+Power button for the amplifier or receiver.
+Display modes:
+
+panel: the card is rendered inside the dashboard view. In a view of type Panel (single card) it fills the whole view.
+fullscreen: the card covers the Home Assistant header and sidebar. Holding the logo for 0.8 s shows or hides the Home Assistant interface. For administrators a settings button opens the card editor.
+Orientation follows the screen shape by default and switches between landscape and portrait layouts when the tablet is rotated. It can also be fixed to one orientation.
+
+Screensaver: after the configured inactivity time, the card shows a black screen with a clock, date, weather and the list of playing rooms. The screensaver does not start while music is playing. When it starts, the power entity is switched off. Touching the screen returns to the player.
+
+
+type: custom:maestro-kiosk
+entity: media_player.living_room
+mode: fullscreen
+orientation: auto
+right_top: [info]
+right_bottom: [library, playlist]
+power:
+  entity: switch.amplifier
+multiroom:
+  players: [media_player.kitchen, media_player.bedroom]
+screensaver: true
+screensaver_timeout: 5
+weather: weather.home
+weather_show: [icon, temperature, condition, forecast]
+
+
 
 ## Badge configuration
 
