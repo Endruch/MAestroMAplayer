@@ -116,7 +116,7 @@ export class MaestroKioskCard extends withRooms(withMedia(MaestroPlayerCard)) {
     this._alone = this._isAlone();
     this._layout = arrange(this._kiosk, this._alone);
     const resting = this._saver?.on;
-    this.shadowRoot.innerHTML = `<style>${skin.style}${SAVER_STYLE}${STAGE_STYLE}</style><div class="stage" id="stage" popover="manual">${skin.html(this)}${saverHtml}</div>`;
+    this.shadowRoot.innerHTML = `<style>${skin.style(this._kiosk.orientation)}${SAVER_STYLE}${STAGE_STYLE}</style><div class="stage" id="stage" popover="manual">${skin.html(this)}${saverHtml}</div>`;
     const $ = (id) => this.shadowRoot.getElementById(id);
     this._els = Object.fromEntries(Object.entries(IDS).map(([key, id]) => [key, $(id)]));
     this._els.bg = document.createElement('div');

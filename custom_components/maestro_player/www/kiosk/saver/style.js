@@ -31,6 +31,6 @@ export const SAVER_STYLE = `
 .sv-room, .sv-title, .sv-artist { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @container (orientation: portrait) {
   .sv-grid { --su: min(100cqw / 1000, 100cqh / 1300); align-content: center; }
-  .busy .sv-grid { grid-template-columns: minmax(0, 1fr); }
+  .busy .sv-grid { grid-template-columns: fit-content(100%); justify-content: center; }
 }
 `;

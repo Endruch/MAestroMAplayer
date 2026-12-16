@@ -1,6 +1,6 @@
 import { asset } from './assets.js';
 import { html } from './template.js';
-import { STYLE } from './styles.js';
+import { style } from './styles.js';
 
 const FONT = 'MAestro Hand';
 
@@ -16,6 +16,6 @@ function load() {
 export const cassette = {
   load,
   html,
-  style: STYLE,
+  style,
   theme: { fg: '176,232,212', accent: '96,208,178', art: false, top: 0, bottom: 0 },
 };
