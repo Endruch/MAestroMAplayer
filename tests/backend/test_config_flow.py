@@ -61,7 +61,7 @@ class SetupTest(unittest.IsolatedAsyncioTestCase):
         base = self.hass.http.paths[0].url_path
         self.assertRegex(base, r"^/maestro_player/[0-9a-f]{10}$")
         self.assertEqual(self.hass.http.paths[0].path, str(integration.WWW_DIR))
-        self.assertEqual(self.hass.extra_js, [f"{base}/player/maestro-player.js"])
+        self.assertEqual(self.hass.extra_js, [f"{base}/player/maestro-player.js", f"{base}/kiosk/maestro-kiosk.js"])
         self.assertTrue(self.hass.data["maestro_player_player"])
 
     async def test_card_files_exist(self):
@@ -103,24 +103,24 @@ class SetupTest(unittest.IsolatedAsyncioTestCase):
     async def test_yaml_dashboards_still_get_the_card(self):
         self.hass.data["lovelace"] = SimpleNamespace(resources=SimpleNamespace(async_items=lambda: []))
         await self.setup()
-        self.assertEqual(len(self.hass.extra_js), 1)
+        self.assertEqual(len(self.hass.extra_js), len(integration.CARDS))
 
     async def test_resource_error_does_not_block_setup(self):
         self.use([OTHER], fail=RuntimeError("storage"))
         await self.setup()
-        self.assertEqual(len(self.hass.extra_js), 1)
+        self.assertEqual(len(self.hass.extra_js), len(integration.CARDS))
 
     async def test_yaml_setup_then_entry_registers_once(self):
         self.assertTrue(await integration.async_setup(self.hass, {}))
         await self.setup()
-        self.assertEqual((len(self.hass.http.paths), len(self.hass.extra_js)), (1, 1))
+        self.assertEqual((len(self.hass.http.paths), len(self.hass.extra_js)), (1, len(integration.CARDS)))
         self.assertEqual(len(self.loaders()), 1)
 
     async def test_reload_does_not_duplicate(self):
         await self.setup()
         self.assertTrue(await integration.async_unload_entry(self.hass, ENTRY))
         await self.setup()
-        self.assertEqual((len(self.hass.http.paths), len(self.hass.extra_js), len(self.loaders())), (1, 1, 1))
+        self.assertEqual((len(self.hass.http.paths), len(self.hass.extra_js), len(self.loaders())), (1, len(integration.CARDS), 1))
 
     async def test_unload_stops_background_work(self):
         await self.setup()

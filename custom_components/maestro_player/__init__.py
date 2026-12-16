@@ -33,12 +33,13 @@ LOADER_JS = (
     "await new Promise(r=>setTimeout(r,1000))}})()"
 )
 LOADER_URL = "data:text/javascript;charset=utf-8," + quote(LOADER_JS, safe="")
-CARDS = ("player/maestro-player.js",)
+ASSETS = (".js", ".webp", ".ttf")
+CARDS = ("player/maestro-player.js", "kiosk/maestro-kiosk.js")
 
 
 def _fingerprint() -> str:
     digest = hashlib.sha1()
-    for path in sorted(WWW_DIR.rglob("*.js")):
+    for path in sorted(path for path in WWW_DIR.rglob("*") if path.suffix in ASSETS):
         digest.update(path.relative_to(WWW_DIR).as_posix().encode())
         digest.update(path.read_bytes())
     return digest.hexdigest()[:10]
