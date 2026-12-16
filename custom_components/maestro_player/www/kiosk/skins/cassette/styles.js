@@ -14,10 +14,11 @@ const BASE = `
 .kiosk > * {
   --u: min(100cqw / 1680, 100cqh / 945);
   --tape: clamp(${u(480)}, (100cqh - ${u(632)}) * 1532 / 896 + ${u(12)}, ${u(640)});
+  --side: ${u(15)}; --top: max(${u(12)}, (100cqh - 80cqw) / 2); --bottom: max(${u(18)}, (100cqh - 80cqw) / 2);
   --ink: #351d12; --teal: #087563; --mint: #60d0b2; --coral: #e2552f; --cream: #f6e7cd;
 }
 .deck {
-  position: absolute; inset: 0; display: grid; gap: ${u(11)}; padding: max(${u(12)}, (100cqh - 80cqw) / 2) ${u(15)} max(${u(18)}, (100cqh - 80cqw) / 2);
+  position: absolute; inset: 0; display: grid; gap: ${u(11)}; padding: var(--top) var(--side) var(--bottom);
   grid-template: ${u(48)} minmax(0, var(--upper, 385fr)) minmax(0, var(--lower, 460fr)) / minmax(0, 500fr) calc(var(--tape) + ${u(36)}) minmax(0, 515fr);
   color: var(--ink); font-size: ${u(19)}; line-height: 1.2;
   background: linear-gradient(#fff3d366, #fffae00a 33%, #c7814212 66%, #fffbe520), ${image('metal')} 0 0 / ${u(560)};
@@ -38,8 +39,9 @@ header .power { flex: none; width: ${u(92)}; height: ${u(58)}; color: #8a6a52; }
 .logo i:nth-of-type(2) { background: #ce502e; }
 .logo i:nth-of-type(3) { background: #008472; }
 .screw { position: absolute; width: ${u(22)}; height: ${u(24)}; background: ${image('screw')} center / contain no-repeat; }
-.tl { top: ${u(10)}; left: ${u(7)}; } .tr { top: ${u(10)}; right: ${u(7)}; transform: rotate(35deg); }
-.bl { bottom: ${u(3)}; left: ${u(5)}; transform: rotate(20deg); } .br { bottom: ${u(3)}; right: ${u(5)}; }
+.tl, .tr { top: calc(var(--top) - ${u(2)}); } .bl, .br { bottom: calc(var(--bottom) - ${u(15)}); }
+.tl { left: calc(var(--side) - ${u(8)}); } .tr { right: calc(var(--side) - ${u(8)}); transform: rotate(35deg); }
+.bl { left: calc(var(--side) - ${u(10)}); transform: rotate(20deg); } .br { right: calc(var(--side) - ${u(10)}); }
 .plate { position: relative; min-width: 0; min-height: 0; border: ${u(26)} solid transparent; border-image: ${image('frame')} 96 / ${u(26)}; }
 .plate::before { content: ''; position: absolute; inset: ${u(-20)}; z-index: -1; border-radius: ${u(20)}; background: #fff2ce30; }
 .plate { z-index: 0; }

@@ -5,9 +5,8 @@ const TAPE = 450;
 const TOP = 475;
 
 const RULES = `
-.kiosk > * { --u: min(100cqw / 1000, 100cqh / 1250); --tape: ${u(TAPE)}; --left: ${u(TAPE + 48)}; --tile: clamp(${u(96)}, (100cqh - ${u(TOP + 485)}) / 2, ${u(158)}); }
+.kiosk > * { --u: min(100cqw / 1000, 100cqh / 1250); --tape: ${u(TAPE)}; --left: ${u(TAPE + 48)}; --side: max(${u(15)}, (100cqw - 85cqh) / 2); --top: ${u(12)}; --bottom: ${u(18)}; --tile: clamp(${u(96)}, (100cqh - ${u(TOP + 485)}) / 2, ${u(158)}); }
 .deck {
-  padding: ${u(12)} max(${u(15)}, (100cqw - 85cqh) / 2) ${u(18)};
   grid-template: ${u(48)} auto minmax(0, var(--upper, 385fr)) minmax(0, var(--lower, 460fr)) / var(--left) minmax(0, 1fr);
 }
 .upper { grid-area: 3 / 2; } .lower { grid-area: 4 / 2; }
