@@ -49,8 +49,8 @@ class DisconnectTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_commands_report_unloaded_music_assistant(self):
         self.disconnect()
-        for handler, extra in ((queue.ws_queue_get, {}), (playback.ws_resume, {}), (playback.ws_play, {"media": "x://1"}),
-                               (dsp.ws_dsp_get, {}), (group.ws_group, {"add": [KITCHEN], "remove": []})):
+        for handler, extra in ((queue.ws_queue_items, {}), (playback.ws_resume, {}), (playback.ws_play, {"media": "x://1"}),
+                               (dsp.ws_dsp_get, {}), (group.ws_group, {"add": [KITCHEN], "remove": [], "power": {}})):
             with self.subTest(handler=handler.__name__):
                 conn = await self.call(handler, **extra)
                 self.assertEqual(conn.error, ("music_assistant_error", "Music Assistant is not loaded"))
@@ -59,13 +59,13 @@ class DisconnectTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_missing_config_entry_is_reported(self):
         del self.hass.config_entries.entries["ma"]
-        conn = await self.call(queue.ws_queue_get)
+        conn = await self.call(queue.ws_queue_items)
         self.assertEqual(conn.error, ("music_assistant_error", "Music Assistant is not loaded"))
 
     async def test_non_music_assistant_player_is_rejected(self):
         self.hass.add_player("media_player.tv", platform="cast")
         conn = Connection()
-        await queue.ws_queue_get(self.hass, conn, {"id": 1, "entity_id": "media_player.tv"})
+        await queue.ws_queue_items(self.hass, conn, {"id": 1, "entity_id": "media_player.tv"})
         self.assertEqual(conn.error, ("music_assistant_error", "media_player.tv is not a Music Assistant player"))
 
     async def test_command_errors_are_reported(self):
@@ -77,7 +77,7 @@ class DisconnectTest(unittest.IsolatedAsyncioTestCase):
         for error, text in cases:
             with self.subTest(text=text):
                 self.mass.fail["player_queues/get"] = error
-                conn = await self.call(queue.ws_queue_get)
+                conn = await self.call(queue.ws_queue_items)
                 self.assertEqual(conn.error, ("music_assistant_error", text))
 
     async def test_subscribe_while_unloaded_fails_cleanly(self):

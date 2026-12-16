@@ -277,19 +277,51 @@ class DspCommandTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(conn.result["enabled"], False)
         self.assertEqual(self.hass.data[dsp._DATA].players, {})
 
+    async def save(self, entity_id=LIVING, enabled=True, preamp=0, gains=None):
+        return await self.call(dsp.ws_dsp_save, entity_id=entity_id, enabled=enabled, preamp=preamp, gains=gains or [0] * 10)
+
     async def test_manual_save_reaches_every_room(self):
-        await self.call(dsp.ws_dsp_save, entity_id=LIVING, config={"enabled": True, "filters": []})
+        await self.save()
         self.assertEqual([kw["player_id"] for kw in self.mass.sent("config/players/dsp/save")], ["uid_living", "uid_kitchen"])
 
     async def test_member_failure_does_not_fail_save(self):
         self.mass.fail["config/players/dsp/save"] = lambda kw: Exception("Offline") if kw["player_id"] == "uid_kitchen" else None
-        conn = await self.call(dsp.ws_dsp_save, entity_id=LIVING, config={"filters": []})
+        conn = await self.save()
         self.assertIsNone(conn.error)
 
     async def test_leader_failure_is_reported(self):
         self.mass.fail["config/players/dsp/save"] = lambda kw: Exception("Offline") if kw["player_id"] == "uid_living" else None
-        conn = await self.call(dsp.ws_dsp_save, entity_id=LIVING, config={"filters": []})
+        conn = await self.save()
         self.assertEqual(conn.error, ("music_assistant_error", "Offline"))
+
+    async def test_save_builds_the_equalizer_and_keeps_other_filters(self):
+        other = {"type": "tone_control", "enabled": True}
+        self.mass.responses["config/players/dsp/get"] = {"enabled": True, "filters": [other]}
+        conn = await self.save(enabled=False, preamp=-30, gains=[3, 0, 0, 0, 0, 0, 0, 0, 0, 20])
+        config = self.mass.sent("config/players/dsp/save")[0]["config"]
+        peq = config["filters"][1]
+        self.assertEqual(config["filters"][0], other)
+        self.assertTrue(config["enabled"])
+        self.assertFalse(peq["enabled"])
+        self.assertEqual(peq["preamp"], -12)
+        self.assertEqual([b["gain"] for b in peq["bands"]], [3, 0, 0, 0, 0, 0, 0, 0, 0, 12])
+        self.assertEqual(conn.result["gains"][9], 12)
+
+    async def test_manual_save_turns_auto_off_for_the_group(self):
+        await self.call(dsp.ws_dsp_auto, entity_id=LIVING, enabled=True)
+        conn = await self.save()
+        self.assertEqual(self.hass.data[dsp._DATA].players, {})
+        self.assertFalse(conn.result["auto"])
+
+    async def test_get_reads_bands_into_gains(self):
+        bands = [{"frequency": f, "gain": 2.04} for f in dsp.FREQS]
+        self.mass.responses["config/players/dsp/get"] = {"enabled": True, "filters": [{"type": "parametric_eq", "preamp": 1, "bands": bands}]}
+        conn = await self.call(dsp.ws_dsp_get, entity_id=LIVING)
+        self.assertEqual(conn.result["gains"], [2.0] * 10)
+        self.assertEqual(conn.result["preamp"], 1)
+        self.assertTrue(conn.result["enabled"])
+        self.assertFalse(conn.result["auto"])
+        self.assertEqual(len(conn.result["presets"]), len(dsp.PRESETS))
 
     async def test_auto_without_integration_loaded(self):
         dsp.async_unload_auto_dsp(self.hass)

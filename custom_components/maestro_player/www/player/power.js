@@ -1,28 +1,11 @@
-import { hasBackend, playerWS } from './ma.js';
+import { setPower } from './ma.js';
+
 const OFF = ['off', 'standby', 'unavailable', 'unknown'];
-const SWITCHABLE = ['media_player', 'switch', 'light', 'input_boolean', 'fan'];
 
 export const entityOn = (hass, id) => {
   const st = hass?.states?.[id];
   return !!st && !OFF.includes(st.state);
 };
-
-export function switchPower(hass, id, on) {
-  const dom = id.split('.')[0];
-  return hass.callService(SWITCHABLE.includes(dom) ? dom : 'homeassistant', on ? 'turn_on' : 'turn_off', { entity_id: id });
-}
-
-export async function silencePlayer(hass, id) {
-  const st = hass.states[id];
-  const g = st?.attributes.group_members || [];
-  if (g.length > 1 && hasBackend(hass)) { await playerWS(hass, id, 'group', { remove: [id] }); return; }
-  if (st && ['playing', 'buffering'].includes(st.state)) await hass.callService('media_player', 'media_pause', { entity_id: id });
-}
-
-export function powerDown(hass, id, pe, onError = () => {}) {
-  const limit = new Promise((r) => setTimeout(r, 3000));
-  return Promise.race([silencePlayer(hass, id).catch(onError), limit]).then(() => switchPower(hass, pe, false));
-}
 
 export class PowerMixin {
   _placeRoomsOff() {
@@ -60,18 +43,11 @@ export class PowerMixin {
 
   _togglePower() {
     const turnOn = !this._powerOn();
-    if (turnOn) switchPower(this._hass, this._config.power_entity, true);
-    else powerDown(this._hass, this._config.entity, this._config.power_entity, (e) => this._notify(String(e?.message || e)));
+    setPower(this._hass, this._config.entity, this._config.power_entity, turnOn).catch((e) => this._notify(String(e?.message || e)));
     this._pwPending = turnOn;
     clearTimeout(this._pwT);
     this._pwT = setTimeout(() => { this._pwPending = null; this._updatePower(); }, 20000);
     this._updatePower();
-  }
-
-  async _powerOnAndWait(pe) {
-    switchPower(this._hass, pe, true);
-    for (let i = 0; i < 60 && !this._entityOn(pe); i++) await new Promise((r) => setTimeout(r, 250));
-    return this._entityOn(pe);
   }
 
   _powerFor(id) {

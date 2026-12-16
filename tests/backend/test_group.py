@@ -14,8 +14,10 @@ LIVING, KITCHEN, BEDROOM, OFFICE = (f"media_player.{n}" for n in ("living", "kit
 class LeaderSwitchTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.clock = Clock()
-        group.time = self.clock
-        group.asyncio = SimpleNamespace(sleep=self.clock.sleep, Lock=asyncio.Lock)
+        saved = (group.asyncio, helpers.asyncio, helpers.time)
+        self.addCleanup(lambda: (setattr(group, "asyncio", saved[0]), setattr(helpers, "asyncio", saved[1]), setattr(helpers, "time", saved[2])))
+        group.asyncio = helpers.asyncio = SimpleNamespace(sleep=self.clock.sleep, Lock=asyncio.Lock)
+        helpers.time = self.clock
         self.hass = Hass()
         self.mass = Mass()
         self.hass.add_entry(self.mass)
@@ -23,9 +25,10 @@ class LeaderSwitchTest(unittest.IsolatedAsyncioTestCase):
             self.hass.add_player(eid, media_content_id=None)
         self.speakers = Speakers(self.hass)
 
-    async def regroup(self, entity_id, add=(), remove=()):
+    async def regroup(self, entity_id, add=(), remove=(), power=None):
         conn = Connection()
-        await group.ws_group(self.hass, conn, {"id": 1, "entity_id": entity_id, "add": list(add), "remove": list(remove)})
+        msg = {"id": 1, "entity_id": entity_id, "add": list(add), "remove": list(remove), "power": power or {}}
+        await group.ws_group(self.hass, conn, msg)
         return conn
 
     def members(self, entity_id):
@@ -120,7 +123,10 @@ class LeaderSwitchTest(unittest.IsolatedAsyncioTestCase):
         self.speakers.refuse = {KITCHEN}
         self.hass.states.data[LIVING].state = "playing"
         conn = await self.regroup(LIVING, add=[KITCHEN])
-        self.assertEqual(conn.error, ("music_assistant_error", "Music Assistant refused to group Kitchen with Living"))
+        self.assertEqual(conn.error, (
+            "music_assistant_error",
+            "Music Assistant refused to group Kitchen with Living: it only syncs players of the same type, e.g. AirPlay with AirPlay",
+        ))
         self.assertEqual(len(self.hass.services.named("join")), 3)
 
     async def test_join_retry_sends_only_missing_rooms(self):
@@ -162,7 +168,7 @@ class LeaderSwitchTest(unittest.IsolatedAsyncioTestCase):
     async def test_unauthorized_room_is_rejected_before_any_change(self):
         self.play(LIVING, KITCHEN)
         conn = Connection(allowed={LIVING})
-        await group.ws_group(self.hass, conn, {"id": 1, "entity_id": LIVING, "add": [], "remove": [LIVING]})
+        await group.ws_group(self.hass, conn, {"id": 1, "entity_id": LIVING, "add": [], "remove": [LIVING], "power": {}})
         self.assertEqual(conn.error[0], "unauthorized")
         self.assertEqual(self.hass.services.calls, [])
 

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import time
 from typing import Any
 
 import voluptuous as vol
@@ -14,7 +13,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 
 from .const import DOMAIN
-from .helpers import check, is_playing, members, name, resolve, run, service
+from .helpers import check, is_playing, members, name, resolve, run, service, settle, wake
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -27,15 +26,6 @@ async def reset_stream(mass: Any, player_id: str) -> None:
             _LOGGER.debug("%s for %s failed: %s", command, player_id, err)
 
 
-async def _settle(test, timeout: float = 8.0) -> bool:
-    end = time.monotonic() + timeout
-    while time.monotonic() < end:
-        if test():
-            return True
-        await asyncio.sleep(0.25)
-    return False
-
-
 async def _detach(hass: HomeAssistant, entity_id: str) -> None:
     group = members(hass, entity_id)
     if not group:
@@ -43,33 +33,36 @@ async def _detach(hass: HomeAssistant, entity_id: str) -> None:
     targets = [x for x in group if x != entity_id] if group[0] == entity_id else [entity_id]
     for t in targets:
         await service(hass, "unjoin", t)
-    await _settle(lambda: not members(hass, entity_id))
+    await settle(lambda: not members(hass, entity_id))
 
 
 async def _join(hass: HomeAssistant, leader: str, joining: list[str]) -> None:
     missing = joining
     for step in range(3):
         await service(hass, "join", leader, group_members=missing)
-        if await _settle(lambda: all(x in members(hass, leader) for x in joining), 4.0):
+        if await settle(lambda: all(x in members(hass, leader) for x in joining), 4.0):
             return
         missing = [x for x in joining if x not in members(hass, leader)]
         await asyncio.sleep(1.0 + step)
     names = ", ".join(name(hass, x) for x in missing)
-    raise HomeAssistantError(f"Music Assistant refused to group {names} with {name(hass, leader)}")
+    raise HomeAssistantError(
+        f"Music Assistant refused to group {names} with {name(hass, leader)}: "
+        "it only syncs players of the same type, e.g. AirPlay with AirPlay"
+    )
 
 
 async def _leave(hass: HomeAssistant, mass: Any, group: list[str], entity_id: str) -> list[str]:
     rest = [x for x in group if x != entity_id]
     if entity_id != group[0]:
         await service(hass, "unjoin", entity_id)
-        await _settle(lambda: entity_id not in members(hass, rest[0]))
+        await settle(lambda: entity_id not in members(hass, rest[0]))
         await reset_stream(mass, resolve(hass, entity_id)[1])
         return rest
     playing = is_playing(hass, entity_id)
     await _detach(hass, entity_id)
     await service(hass, "transfer_queue", rest[0], domain="music_assistant", source_player=entity_id, auto_play=playing)
     if playing:
-        await _settle(lambda: getattr(hass.states.get(rest[0]), "state", None) == "playing")
+        await settle(lambda: getattr(hass.states.get(rest[0]), "state", None) == "playing")
     if len(rest) > 1:
         await _join(hass, rest[0], rest[1:])
     return rest
@@ -97,12 +90,18 @@ async def _regroup(hass: HomeAssistant, entity_id: str, add_ids: list[str], remo
     return {"group": members(hass, group[0]) or group}
 
 
+async def regroup(hass: HomeAssistant, entity_id: str, add_ids: list[str], remove_ids: list[str]) -> dict:
+    async with hass.data.setdefault(f"{DOMAIN}_group_lock", asyncio.Lock()):
+        return await _regroup(hass, entity_id, add_ids, remove_ids)
+
+
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "maestro_player/player/group",
         vol.Required("entity_id"): cv.entity_id,
         vol.Optional("add", default=[]): [cv.entity_id],
         vol.Optional("remove", default=[]): [cv.entity_id],
+        vol.Optional("power", default={}): {cv.entity_id: cv.entity_id},
     }
 )
 @websocket_api.async_response
@@ -113,8 +112,12 @@ async def ws_group(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None
         for t in named | {m for x in named for m in members(hass, x)}:
             check(connection, t, POLICY_CONTROL)
             resolve(hass, t)
-        async with hass.data.setdefault(f"{DOMAIN}_group_lock", asyncio.Lock()):
-            return await _regroup(hass, entity_id, msg["add"], msg["remove"])
+        wakes = [pe for t, pe in msg["power"].items() if t in msg["add"]]
+        for pe in wakes:
+            check(connection, pe, POLICY_CONTROL)
+        for pe in wakes:
+            await wake(hass, pe)
+        return await regroup(hass, entity_id, msg["add"], msg["remove"])
 
     await run(connection, msg, _do())
 

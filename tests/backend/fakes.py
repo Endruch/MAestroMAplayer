@@ -21,6 +21,10 @@ class Registry:
     def __init__(self):
         self.entries = {}
 
+    @property
+    def entities(self):
+        return self.entries
+
     def async_get(self, entity_id):
         return self.entries.get(entity_id)
 
@@ -52,6 +56,39 @@ class Services:
         return [c[2] for c in self.calls if c[1] == service]
 
 
+class Http:
+    def __init__(self):
+        self.paths = []
+
+    async def async_register_static_paths(self, configs):
+        self.paths.extend(configs)
+
+
+class Resources:
+    def __init__(self, items=(), fail=None):
+        self.items = [dict(item) for item in items]
+        self.fail = fail
+        self.next_id = 100
+
+    async def async_get_info(self):
+        return {"resources": len(self.items)}
+
+    def async_items(self):
+        return list(self.items)
+
+    async def async_delete_item(self, item_id):
+        self.items = [item for item in self.items if item["id"] != item_id]
+
+    async def async_create_item(self, data):
+        if self.fail:
+            raise self.fail
+        self.next_id += 1
+        self.items.append({"id": str(self.next_id), **data})
+
+    def urls(self):
+        return [item["url"] for item in self.items]
+
+
 class Hass:
     def __init__(self):
         self.states = States()
@@ -63,10 +100,15 @@ class Hass:
         self.registry = Registry()
         self.config_entries = ConfigEntries()
         self.services = Services(self)
+        self.http = Http()
+        self.extra_js = []
 
     @property
     def loop(self):
         return asyncio.get_running_loop()
+
+    async def async_add_executor_job(self, func, *args):
+        return func(*args)
 
     def async_create_task(self, coro):
         return asyncio.get_running_loop().create_task(coro)
@@ -84,7 +126,9 @@ class Hass:
 
     def add_player(self, entity_id, state="idle", entry_id="ma", platform="music_assistant", **attrs):
         uid = "uid_" + entity_id.split(".", 1)[1]
-        self.registry.entries[entity_id] = SimpleNamespace(platform=platform, config_entry_id=entry_id, unique_id=uid)
+        self.registry.entries[entity_id] = SimpleNamespace(
+            entity_id=entity_id, platform=platform, config_entry_id=entry_id, unique_id=uid, hidden_by=None, disabled_by=None
+        )
         attrs.setdefault("friendly_name", entity_id.split(".", 1)[1].replace("_", " ").title())
         attrs.setdefault("group_members", [entity_id])
         self.states.data[entity_id] = State(entity_id, state, **attrs)

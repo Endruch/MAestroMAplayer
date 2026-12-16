@@ -1,7 +1,5 @@
 import { svg, esc } from '../core/maestro-core.js';
 
-export const startOption = (type) => (['radio', 'playlist'].includes(type) ? undefined : 'replace');
-
 export const TAG = 'maestro-player-card';
 
 export const SPEAKERS_SVG = '<svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M11 2h9a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Zm4.5 3.4a1.7 1.7 0 1 0 0 3.4a1.7 1.7 0 1 0 0-3.4Zm0 6a3.9 3.9 0 1 0 0 7.8a3.9 3.9 0 1 0 0-7.8Z"/><circle cx="15.5" cy="15.3" r="1.5"/><path d="M7.5 5H4.5A1.5 1.5 0 0 0 3 6.5v11A1.5 1.5 0 0 0 4.5 19h3v-2H5V7h2.5Z"/></svg>';
@@ -45,15 +43,12 @@ export const TEXT = {
   reset: 'Reset', custom: 'Custom', on: 'ON', off: 'OFF',
   connecting: 'Connecting to Music Assistant…',
   applying: 'Applying…',
-  dynamic: 'Shuffle and repeat are not available in radio mode',
   othersPlaying: 'Music is playing in other rooms',
   unlink: 'Grouped with other players. Tap to leave the group',
   favorite: 'Mark/unmark as a favorite',
   collapse: 'Collapse', expand: 'Expand', more: 'More', addFav: 'Add to favorites', removeFav: 'Remove from favorites', dsp: 'Equalizer',
-  noPower: 'did not switch on',
   play: 'Play', pause: 'Pause', next: 'Next', previous: 'Previous', shuffle: 'Shuffle', repeat: 'Repeat', repeatAll: 'Repeat all', repeatOne: 'Repeat one', mute: 'Mute', unmute: 'Unmute', volume: 'Volume', seek: 'Position', multiroom: 'Multiroom', power: 'Power',
   info: 'Track info', noInfo: 'No lyrics or descriptions for this track', lyrics: 'Lyrics', aboutArtist: 'Artist', aboutAlbum: 'Album', aboutTrack: 'Track',
-  cantGroup: '{a} and {b} can\'t be grouped: Music Assistant only syncs players of the same type (e.g. AirPlay with AirPlay).',
 };
 
 export const MA_ICON = {
@@ -75,22 +70,7 @@ export const FOLDER_P = 'M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 
 
 export const BACK_P = 'M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z';
 
-export const PLAY_TYPES = ['track', 'album', 'artist', 'playlist', 'radio', 'podcast', 'audiobook'];
-
 export const PROV = 'prov:';
-
-export const TABS = {
-  favorites: { types: ['playlist', 'album', 'track', 'artist', 'radio'], favorite: true, each: 25 },
-  recent: { history: 'recent' },
-  frequent: { history: 'frequent' },
-  playlist: { types: ['playlist'] },
-  artist: { types: ['artist'] },
-  album: { types: ['album'] },
-  track: { types: ['track'] },
-  radio: { types: ['radio'] },
-  podcast: { types: ['podcast'] },
-  audiobook: { types: ['audiobook'] },
-};
 
 export const hasMedia = (st) => !!(st && ['playing', 'paused', 'buffering', 'idle', 'on'].includes(st.state)
   && (st.attributes.media_title || st.attributes.media_content_id));

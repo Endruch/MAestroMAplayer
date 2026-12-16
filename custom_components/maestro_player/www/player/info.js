@@ -14,26 +14,12 @@ export function parseLrc(lrc) {
 }
 
 export class InfoMixin {
-  _watchFavorite(playing) {
-    const btn = this._els.fav;
-    if (!btn) return;
-    this._favPlaying = playing;
-    const uri = playing && this._station ? this._station : playing;
-    if (uri !== this._favUri) {
-      this._favUri = uri;
-      this._fav = null;
-      if (uri && uri.includes('://') && this._maAvailable()) {
-        const gen = this._gen;
-        this._favorite(undefined, uri).then((r) => { if (this._isCurrent(gen) && this._favUri === uri) { this._fav = !!r?.favorite; this._paintFavorite(); } }).catch(() => {});
-      }
-    }
+  _applyFavorite() {
+    if (!this._els.fav) return;
+    const f = this._active ? this._status?.favorite : null;
+    this._favUri = f?.uri || null;
+    this._fav = f ? f.on : null;
     this._paintFavorite();
-  }
-
-  _setStation(uri) {
-    if (uri === (this._station || null)) return;
-    this._station = uri;
-    if (this._els?.fav) this._watchFavorite(this._favPlaying);
   }
 
   _paintFavorite() {
@@ -76,30 +62,24 @@ export class InfoMixin {
     return this._ws('favorite', msg);
   }
 
-  _scheduleInfo(uri) {
+  _followInfo(uri) {
     if (!this._config.player.info || !this._els.info) return;
     this._els.info.hidden = !uri;
     if (uri === this._infoUri) return;
     this._infoUri = uri;
-    this._info = null;
     this._lrc = null;
-    this._infoLoading = !!uri && this._maAvailable();
-    clearTimeout(this._infoT);
+    this._applyInfo();
     if (this._panel === 'info') { if (uri) this._renderInfo(); else this._togglePanel('info'); }
-    if (this._infoLoading) this._infoT = setTimeout(() => this._loadInfo(uri), 900);
   }
 
-  async _loadInfo(uri) {
-    const gen = this._gen;
-    let info = null;
-    try { info = await this._infoGet(); } catch (_) { info = null; }
-    if (!this._isCurrent(gen) || uri !== this._infoUri) return;
-    this._info = info || {};
-    this._infoLoading = false;
-    if (this._panel === 'info') this._renderInfo();
+  _applyInfo() {
+    const i = this._status?.info;
+    const fresh = i && i.uri === this._infoUri ? i : null;
+    const changed = fresh !== this._info;
+    this._info = fresh;
+    this._infoLoading = !!this._infoUri && !fresh && this._maAvailable();
+    if (changed && fresh && this._panel === 'info') this._renderInfo();
   }
-
-  _infoGet() { return this._ws('media/info'); }
 
   _renderInfo() {
     const t = this._t, i = this._info || {};
@@ -152,7 +132,7 @@ export class InfoMixin {
         this._lrc = lrc;
         body.innerHTML = lrc.map((l, n) => `<div class="ly" data-n="${n}">${esc(l.text) || '&nbsp;'}</div>`).join('');
         body.querySelectorAll('.ly').forEach((el) => {
-          el.onclick = () => this._call('media_seek', { seek_position: Math.max(0, Math.round(lrc[+el.dataset.n].t)) }, this._lead());
+          el.onclick = () => this._command('seek', { position: Math.max(0, lrc[+el.dataset.n].t) });
         });
         const pause = () => { this._lyHold = Date.now() + 4000; };
         scroller.onwheel = pause;

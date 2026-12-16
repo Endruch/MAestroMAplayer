@@ -1,26 +1,13 @@
-import { isStream } from './const.js';
-
 export class WaveMixin {
-  _watchWave(st) {
-    const a = st?.attributes || {};
-    const key = st && !isStream(a) ? `${a.media_content_id}|${a.media_title}|${a.media_duration}` : null;
-    if (key === this._waveKey) return;
-    this._waveKey = key;
-    this._setWave(null);
-    clearTimeout(this._waveT);
-    if (key && this._maAvailable()) this._loadWave(key, 0);
+  _followWave(on) {
+    this._waveOn = on;
+    this._applyWave();
   }
 
-  async _loadWave(key, tries) {
-    const gen = this._gen;
-    let bins = null;
-    try { bins = (await this._waveGet())?.bins; } catch (_) { bins = null; }
-    if (!this._isCurrent(gen) || key !== this._waveKey) return;
-    if (bins?.length) { this._setWave(bins); return; }
-    if (tries < 8) this._waveT = setTimeout(() => this._loadWave(key, tries + 1), 15000);
+  _applyWave() {
+    const bins = (this._waveOn && this._status?.wave?.bins) || null;
+    if (bins !== this._wave) this._setWave(bins);
   }
-
-  _waveGet() { return this._ws('waveform'); }
 
   _setWave(bins) {
     this._wave = bins;

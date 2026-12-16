@@ -1,5 +1,8 @@
 import { P, svg, esc } from '../core/maestro-core.js';
-import { SEARCH_P, CLOSE_P, QUEUE_SVG, MORE_SVG, FOLDER_P, BACK_P, PLAY_TYPES, PROV, TABS, bgStyle, startOption } from './const.js';
+import { SEARCH_P, CLOSE_P, QUEUE_SVG, MORE_SVG, FOLDER_P, BACK_P, PROV, ALL_TABS, bgStyle } from './const.js';
+
+const LIB_TTL = 5 * 60 * 1000;
+const LIB_RELOAD = 1500;
 
 export class LibraryMixin {
   _libPanel() { return (this._config.library_inline && this.shadowRoot.getElementById('libInline')) || this._els.panel; }
@@ -72,7 +75,7 @@ export class LibraryMixin {
   _tabList() {
     const listed = this._config.source_tabs || [];
     const have = new Set((this._providers || []).map((p) => PROV + p.instance_id));
-    const tabs = listed.filter((x) => TABS[x] || have.has(x));
+    const tabs = listed.filter((x) => ALL_TABS.includes(x) || have.has(x));
     if (this._config.auto_sources) {
       for (const id of have) if (!tabs.includes(id)) tabs.push(id);
     }
@@ -90,7 +93,13 @@ export class LibraryMixin {
 
   _browse(path) { return this._ws('browse', { path }); }
 
-  _historyGet(kind) { return this._ws('history', { kind, limit: Number(this._config.library_limit) || 50 }); }
+  _libraryGet(tab) { return this._ws('library', { tab, limit: Number(this._config.library_limit) || 50 }); }
+
+  _libraryChanged() {
+    for (const c of Object.values(this._libCache || {})) c.ts = 0;
+    clearTimeout(this._libT);
+    this._libT = setTimeout(() => { if (this._libOpen() && !this._libQueue && this._tab) this._loadLib(this._tab); }, LIB_RELOAD);
+  }
 
   async _loadBrowse(tab) {
     const list = this.shadowRoot.getElementById('libList');
@@ -106,56 +115,19 @@ export class LibraryMixin {
     this._crumb(stack.length > 1 ? names.slice(1).join(' / ') : null, nav.back);
     const gen = this._gen;
     const current = () => this._isCurrent(gen) && this._tab === tab && this._libOpen() && stack[stack.length - 1] === path;
-    const show = (items) => {
-      if (!current()) return;
-      const shown = items.filter((x) => !(x.media_type === 'folder' && (x.name === '..' || !x.path)));
-      shown.sort((a, b) => (b.media_type === 'folder') - (a.media_type === 'folder'));
-      this._renderLib(list, shown, nav);
-    };
+    const show = (items) => { if (current()) this._renderLib(list, items, nav); };
     const key = `${tab}|${path}`;
     const cached = this._libCache[key];
-    if (cached && Date.now() - cached.ts < 5 * 60 * 1000) return show(cached.items);
+    if (cached && Date.now() - cached.ts < LIB_TTL) return show(cached.items);
     if (!cached) list.innerHTML = `<div class="msg">${t.loading}</div>`;
     try {
-      const prefix = `${tab.slice(PROV.length)}://`;
-      const raw = await this._browse(path);
+      const r = await this._browse(path);
       if (!this._isCurrent(gen)) return;
-      const items = raw.map((x) => (String(x.uri || '').startsWith(prefix) && x.media_type === 'track'
-        ? { ...x, name: String(x.name || '').replace(/\.(mp3|flac|m4a|mp4|aac|ogg|oga|opus|wav|wma|aiff?|alac|ape|dsf)$/i, '') } : x));
-      const pending = items.some((x) => String(x.uri || '').startsWith(prefix) && ['track', 'album', 'artist', 'playlist'].includes(x.media_type));
-      const tries = (this._syncTries ||= {});
-      tries[key] = pending ? (tries[key] || 0) + 1 : 0;
-      this._libCache[key] = { ts: pending ? 0 : Date.now(), items };
-      show(items);
-      if (pending && tries[key] <= 6) {
-        setTimeout(() => {
-          if (current()) this._loadBrowse(tab);
-        }, 10000);
-      }
+      this._libCache[key] = { ts: r.syncing ? 0 : Date.now(), items: r.items };
+      show(r.items);
     } catch (err) {
       if (current()) list.innerHTML = `<div class="msg">${t.error}<br><small>${esc(err?.message || err)}</small></div>`;
     }
-  }
-
-  async _entryId() {
-    if (this._entry) return this._entry;
-    const dev = this._hass.devices?.[this._hass.entities?.[this._config.entity]?.device_id];
-    const fromDev = dev?.primary_config_entry || dev?.config_entries?.[0];
-    if (fromDev) return (this._entry = fromDev);
-    const entries = await this._hass.callWS({ type: 'config_entries/get', domain: 'music_assistant' }).catch(() => []);
-    const e = entries.find((x) => x.state === 'loaded') || entries[0];
-    if (e) return (this._entry = e.entry_id);
-    throw new Error('Music Assistant is not loaded');
-  }
-
-  async _getLibrary(config_entry_id, media_type, opts) {
-    const service_data = { config_entry_id, media_type, limit: opts.each || Number(this._config.library_limit) || 50 };
-    if (opts.favorite) service_data.favorite = true;
-    if (opts.order_by) service_data.order_by = opts.order_by;
-    const res = await this._hass.callWS({
-      type: 'call_service', domain: 'music_assistant', service: 'get_library', service_data, return_response: true,
-    });
-    return res?.response?.items || [];
   }
 
   _crumb(label, back) {
@@ -177,18 +149,12 @@ export class LibraryMixin {
     const list = this.shadowRoot.getElementById('libList');
     const t = this._t;
     const cached = this._libCache[tab];
-    if (cached && Date.now() - cached.ts < 5 * 60 * 1000) return this._renderLib(list, cached.items);
-    list.innerHTML = `<div class="msg">${t.loading}</div>`;
+    if (cached && Date.now() - cached.ts < LIB_TTL) return this._renderLib(list, cached.items);
+    if (cached) this._renderLib(list, cached.items);
+    else list.innerHTML = `<div class="msg">${t.loading}</div>`;
     const gen = this._gen;
     try {
-      const def = TABS[tab];
-      let items;
-      if (def.history) items = await this._historyGet(def.history);
-      else {
-        const entry = await this._entryId();
-        const parts = await Promise.all(def.types.map((ty) => this._getLibrary(entry, ty, def).catch((e) => (def.types.length > 1 ? [] : Promise.reject(e)))));
-        items = parts.flat();
-      }
+      const items = await this._libraryGet(tab);
       this._libCache[tab] = { ts: Date.now(), items };
       if (!this._isCurrent(gen)) return;
       if (this._tab === tab && this._libOpen()) this._renderLib(list, items);
@@ -205,7 +171,7 @@ export class LibraryMixin {
       const sub = (it.artists || []).map((x) => x.name).filter(Boolean).join(', ') || it.owner || it.album?.name || (this._t[it.media_type] || '');
       const folder = it.media_type === 'folder';
       const icon = folder ? FOLDER_P : P.note;
-      const playable = it.uri && it.is_playable !== false && (folder || PLAY_TYPES.includes(it.media_type));
+      const playable = it.playable;
       const fplay = playable ? `<div class="tacts">
           <button class="tadd tmore" title="${esc(this._t.more)}">${MORE_SVG}</button>
         </div>` : '';
@@ -217,7 +183,7 @@ export class LibraryMixin {
     const tracks = items.filter((x) => x.media_type === 'track' && x.uri);
     const play = (data) => {
       this._closeLib();
-      const run = data.folder ? this._playFolder(data.folder, 'replace') : this._playMedia(data.media_id, data.option || startOption(data.media_type));
+      const run = data.folder ? this._playFolder(data.folder, 'replace') : this._playMedia(data.media_id, data.option, data.start);
       run.catch((e) => this._notify(String(e?.message || e)));
     };
     list.querySelectorAll('.tile').forEach((el) => {
@@ -234,14 +200,7 @@ export class LibraryMixin {
       el.onclick = () => {
         if (it.media_type === 'folder' && nav) { nav.open(it); return; }
         const at = tracks.indexOf(it);
-        if (at >= 0 && tracks.length > 1) {
-          const uris = tracks.map((x) => x.uri);
-          play({ media_id: [...uris.slice(at), ...uris.slice(0, at)], option: 'replace' });
-          return;
-        }
-        const data = { media_id: it.uri };
-        if (PLAY_TYPES.includes(it.media_type)) data.media_type = it.media_type;
-        play(data);
+        play(at >= 0 && tracks.length > 1 ? { media_id: tracks.map((x) => x.uri), start: at } : { media_id: it.uri });
       };
     });
   }

@@ -92,10 +92,8 @@ test('rejected unsubscribe during disconnect does not throw', async () => {
   await tick();
 });
 
-test('played, playing and buffered tracks cannot be dragged or removed', () => {
+test('row state comes from the server', () => {
   const c = card(() => Promise.resolve(() => {}));
-  c._queue = { current_index: 2, boundary: 3 };
-  assert.deepEqual([0, 2, 3, 4].map((index) => c._qState({ index }).locked), [true, true, true, false]);
-  c._queue = { current_index: 2, boundary: null };
-  assert.equal(c._qState({ index: 2 }).locked, false);
+  assert.deepEqual(c._qState({ past: true, locked: true }), { past: true, current: false, locked: true });
+  assert.deepEqual(c._qState({ current: true }), { past: false, current: true, locked: false });
 });

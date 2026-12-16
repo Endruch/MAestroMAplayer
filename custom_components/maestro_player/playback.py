@@ -24,6 +24,7 @@ from .helpers import (
     service,
     station,
     target,
+    uri_type,
     val,
 )
 
@@ -34,6 +35,7 @@ _BROWSE_LIMIT = 500
 _FOLDER_DEPTH = 6
 _SNAPSHOT_MAX = 1000
 _UNPLAYABLE_HINTS = ("invalid", "nothing to play")
+_QUEUED_TYPES = ("radio", "playlist")
 
 
 async def _replace(mass: Any, qid: str, media: str) -> dict:
@@ -119,6 +121,10 @@ async def _play_media(mass: Any, context: Any, qid: str, media: Any, option: str
     await mass.send_command("player_queues/play_media", queue_id=qid, media=media, **extra)
 
 
+def _default_option(media: Any) -> str | None:
+    return None if isinstance(media, str) and uri_type(media) in _QUEUED_TYPES else "replace"
+
+
 async def _folder_tracks(mass: Any, path: str) -> list[str]:
     uris: list[str] = []
     pending = [(path, 0)]
@@ -181,16 +187,19 @@ async def _restore(mass: Any, qid: str, queue: dict, items: list[dict]) -> None:
         vol.Exclusive("media", "source"): vol.Any(str, [str]),
         vol.Exclusive("folder", "source"): str,
         vol.Optional("option"): vol.In(["play", "replace", "next", "replace_next", "add"]),
+        vol.Optional("start", default=0): vol.All(int, vol.Range(min=0)),
     }
 )
 @websocket_api.async_response
 async def ws_play(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     async def _do():
         mass, _pid, qid = target(hass, connection, msg["entity_id"], POLICY_CONTROL)
-        option = msg.get("option")
         media = await _folder_tracks(mass, msg["folder"]) if "folder" in msg else msg.get("media")
         if not media:
             raise HomeAssistantError("Nothing to play")
+        if isinstance(media, list) and 0 < msg.get("start", 0) < len(media):
+            media = media[msg["start"]:] + media[:msg["start"]]
+        option = msg.get("option") or _default_option(media)
         snapshot = await _snapshot(mass, qid) if option in (None, "play", "replace") else None
         try:
             await _play_media(mass, connection.context(msg), qid, media, option)

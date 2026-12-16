@@ -28,6 +28,7 @@ _END = "(?![a-z])"
 _KEYS = ("media_content_id",)
 
 FREQS = (60, 170, 310, 600, 1000, 3000, 6000, 12000, 14000, 16000)
+EQ_MAX = 12.0
 
 PRESETS: dict[str, tuple[float, ...]] = {
     "Flat": (0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
@@ -124,6 +125,45 @@ def with_preset(config: dict[str, Any] | None, gains: tuple[float, ...]) -> dict
     return {"output_gain": 0, **base, "enabled": True, "filters": filters}
 
 
+def _peq(config: dict[str, Any] | None) -> dict[str, Any] | None:
+    return next((f for f in (config or {}).get("filters") or [] if isinstance(f, dict) and f.get("type") == "parametric_eq"), None)
+
+
+def _clamp(value: Any) -> float:
+    return max(-EQ_MAX, min(EQ_MAX, round(float(value or 0), 1)))
+
+
+def eq_state(config: dict[str, Any] | None) -> dict[str, Any]:
+    config = config or {}
+    peq = _peq(config) or {}
+    bands = [b for b in peq.get("bands") or [] if isinstance(b, dict) and b.get("frequency")]
+    gains = []
+    for f in FREQS:
+        band = next((b for b in bands if abs(float(b["frequency"]) - f) / f < 0.12), None)
+        gains.append(_clamp(band.get("gain")) if band else 0.0)
+    return {
+        "enabled": bool(config.get("enabled")) and peq.get("enabled", True) is not False,
+        "preamp": _clamp(peq.get("preamp")),
+        "gains": gains,
+    }
+
+
+def with_eq(config: dict[str, Any] | None, enabled: bool, preamp: float, gains: list[float]) -> dict[str, Any]:
+    base = dict(config or {})
+    filters = list(base.get("filters") or [])
+    old = _peq(base)
+    peq = {
+        **(old or {}),
+        "type": "parametric_eq",
+        "enabled": enabled,
+        "preamp": _clamp(preamp),
+        "bands": [_band(i, _clamp(g)) for i, g in enumerate(gains)],
+    }
+    others = any(f is not old and isinstance(f, dict) and f.get("enabled") for f in filters)
+    filters = [peq if f is old else f for f in filters] if old else [*filters, peq]
+    return {"output_gain": 0, **base, "enabled": enabled or others, "filters": filters}
+
+
 def overridden(config: dict[str, Any] | None, preset: str | None) -> bool:
     gains = PRESETS.get(preset or "")
     filters = (config or {}).get("filters") or []
@@ -145,6 +185,15 @@ class AutoDsp:
         self.pending: dict[str, asyncio.TimerHandle] = {}
         self.tasks: dict[str, asyncio.Task] = {}
         self.unsub: Any = None
+        self.listeners: set[Any] = set()
+
+    def listen(self, listener) -> Any:
+        self.listeners.add(listener)
+        return lambda: self.listeners.discard(listener)
+
+    def _notify(self, entity_id: str) -> None:
+        for listener in list(self.listeners):
+            listener(entity_id)
 
     async def load(self) -> None:
         data = await self.store.async_load() or {}
@@ -237,6 +286,7 @@ class AutoDsp:
         if entity_id in self.players and self.players[entity_id] != preset:
             self.players[entity_id] = preset
             self.save()
+        self._notify(entity_id)
 
     def set(self, entity_ids: list[str], enabled: bool) -> None:
         for entity_id in entity_ids:
@@ -246,6 +296,7 @@ class AutoDsp:
             else:
                 self.players.pop(entity_id, None)
                 self.cancel(entity_id)
+            self._notify(entity_id)
         self._track()
         self.save()
 
@@ -263,6 +314,28 @@ def async_unload_auto_dsp(hass: HomeAssistant) -> None:
         auto.unload()
 
 
+def _auto(hass: HomeAssistant) -> AutoDsp:
+    auto: AutoDsp | None = hass.data.get(_DATA)
+    if auto is None:
+        raise HomeAssistantError("MAestro Player is not loaded")
+    return auto
+
+
+def auto_state(hass: HomeAssistant, entity_id: str) -> dict[str, Any]:
+    auto: AutoDsp | None = hass.data.get(_DATA)
+    players = auto.players if auto else {}
+    return {"auto": entity_id in players, "preset": players.get(entity_id) or None}
+
+
+def listen_auto(hass: HomeAssistant, listener) -> Any:
+    auto: AutoDsp | None = hass.data.get(_DATA)
+    return auto.listen(listener) if auto else None
+
+
+def _presets() -> list[list[Any]]:
+    return [[n, list(gains)] for n, gains in PRESETS.items()]
+
+
 @websocket_api.websocket_command(
     {vol.Required("type"): "maestro_player/player/dsp/get", vol.Required("entity_id"): cv.entity_id}
 )
@@ -271,7 +344,8 @@ async def ws_dsp_get(hass: HomeAssistant, connection, msg: dict[str, Any]) -> No
     async def _do():
         check(connection, msg["entity_id"], POLICY_READ)
         mass, player_id = resolve(hass, msg["entity_id"])
-        return await mass.send_command("config/players/dsp/get", player_id=player_id)
+        config = plain(await mass.send_command("config/players/dsp/get", player_id=player_id))
+        return {**eq_state(config), **auto_state(hass, msg["entity_id"]), "presets": _presets()}
 
     await run(connection, msg, _do())
 
@@ -280,7 +354,9 @@ async def ws_dsp_get(hass: HomeAssistant, connection, msg: dict[str, Any]) -> No
     {
         vol.Required("type"): "maestro_player/player/dsp/save",
         vol.Required("entity_id"): cv.entity_id,
-        vol.Required("config"): dict,
+        vol.Required("enabled"): bool,
+        vol.Required("preamp"): vol.Coerce(float),
+        vol.Required("gains"): vol.All([vol.Coerce(float)], vol.Length(min=len(FREQS), max=len(FREQS))),
     }
 )
 @websocket_api.async_response
@@ -290,9 +366,14 @@ async def ws_dsp_save(hass: HomeAssistant, connection, msg: dict[str, Any]) -> N
         for t in targets:
             check(connection, t, POLICY_CONTROL)
         resolved = [resolve(hass, t) for t in targets]
-        config = normalize(msg["config"])
+        auto = hass.data.get(_DATA)
+        if auto and any(t in auto.players for t in targets):
+            auto.set(targets, False)
+        mass, player_id = resolved[0]
+        current = plain(await mass.send_command("config/players/dsp/get", player_id=player_id)) or {}
+        config = normalize(with_eq(current, msg["enabled"], msg["preamp"], msg["gains"]))
         results = await asyncio.gather(
-            *(mass.send_command("config/players/dsp/save", player_id=pid, config=config) for mass, pid in resolved),
+            *(m.send_command("config/players/dsp/save", player_id=pid, config=config) for m, pid in resolved),
             return_exceptions=True,
         )
         if isinstance(results[0], Exception):
@@ -300,7 +381,7 @@ async def ws_dsp_save(hass: HomeAssistant, connection, msg: dict[str, Any]) -> N
         for t, result in zip(targets[1:], results[1:]):
             if isinstance(result, Exception):
                 _LOGGER.warning("Could not apply DSP to %s: %s", t, result)
-        return results[0]
+        return {**eq_state(config), **auto_state(hass, msg["entity_id"])}
 
     await run(connection, msg, _do())
 
@@ -316,9 +397,7 @@ async def ws_dsp_save(hass: HomeAssistant, connection, msg: dict[str, Any]) -> N
 async def ws_dsp_auto(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     async def _do():
         entity_id = msg["entity_id"]
-        auto: AutoDsp | None = hass.data.get(_DATA)
-        if auto is None:
-            raise HomeAssistantError("MAestro Player is not loaded")
+        auto = _auto(hass)
         check(connection, entity_id, POLICY_READ)
         if "enabled" in msg:
             targets = group_targets(hass, entity_id)
@@ -328,7 +407,7 @@ async def ws_dsp_auto(hass: HomeAssistant, connection, msg: dict[str, Any]) -> N
         return {
             "enabled": entity_id in auto.players,
             "preset": auto.players.get(entity_id) or None,
-            "presets": [[n, list(gains)] for n, gains in PRESETS.items()],
+            "presets": _presets(),
         }
 
     await run(connection, msg, _do())

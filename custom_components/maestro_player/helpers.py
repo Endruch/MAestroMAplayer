@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 import logging
+import time
 from typing import Any
 
 from homeassistant.components import websocket_api
@@ -12,6 +14,9 @@ _LOGGER = logging.getLogger(__name__)
 
 UNPLAYABLE = "Music Assistant could not start this stream: it may be offline or unavailable in your region"
 UNSUPPORTED = "This Music Assistant version is not supported by MAestro Player: update MAestro Player"
+OFF_STATES = ("off", "standby", "unavailable", "unknown")
+PLAY_TYPES = ("track", "album", "artist", "playlist", "radio", "podcast", "audiobook")
+_SWITCHABLE = ("media_player", "switch", "light", "input_boolean", "fan")
 
 
 def check(connection: websocket_api.ActiveConnection, entity_id: str, policy: str) -> None:
@@ -85,6 +90,33 @@ async def service(hass: HomeAssistant, svc: str, entity_id: str, domain: str = "
     await hass.services.async_call(domain, svc, {"entity_id": entity_id, **data}, blocking=True)
 
 
+async def settle(test, timeout: float = 8.0) -> bool:
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if test():
+            return True
+        await asyncio.sleep(0.25)
+    return test()
+
+
+def is_on(hass: HomeAssistant, entity_id: str) -> bool:
+    state = hass.states.get(entity_id)
+    return bool(state) and state.state not in OFF_STATES
+
+
+async def switch(hass: HomeAssistant, entity_id: str, on: bool) -> None:
+    domain = entity_id.split(".", 1)[0]
+    await service(hass, "turn_on" if on else "turn_off", entity_id, domain if domain in _SWITCHABLE else "homeassistant")
+
+
+async def wake(hass: HomeAssistant, entity_id: str, timeout: float = 15.0) -> None:
+    if is_on(hass, entity_id):
+        return
+    await switch(hass, entity_id, True)
+    if not await settle(lambda: is_on(hass, entity_id), timeout):
+        raise HomeAssistantError(f"{name(hass, entity_id)} did not switch on")
+
+
 def plain(value: Any) -> Any:
     if hasattr(value, "to_dict"):
         return value.to_dict()
@@ -139,6 +171,11 @@ def is_live(item: dict[str, Any]) -> bool:
     return not item.get("duration") or val(media.get("media_type")) == "radio"
 
 
+def uri_type(uri: Any) -> str | None:
+    path = str(uri or "").split("://", 1)
+    return path[1].split("/", 1)[0] if len(path) == 2 and "/" in path[1] else None
+
+
 def item_uri(qi: dict[str, Any]) -> str | None:
     return (qi.get("media_item") or {}).get("uri") or qi.get("uri")
 
@@ -177,12 +214,13 @@ def item_out(mass: Any, obj: Any) -> dict[str, Any]:
     except Exception:
         img = None
     album = obj.get("album")
+    kind = val(obj.get("media_type"))
     return {
         "name": obj.get("name"),
         "uri": obj.get("uri"),
-        "media_type": val(obj.get("media_type")),
+        "media_type": kind,
         "path": obj.get("path"),
-        "is_playable": obj.get("is_playable", True),
+        "playable": bool(obj.get("uri")) and obj.get("is_playable", True) is not False and (kind == "folder" or kind in PLAY_TYPES),
         "image": img,
         "artists": [{"name": a["name"]} for a in (obj.get("artists") or []) if isinstance(a, dict) and a.get("name")],
         "album": {"name": album["name"]} if isinstance(album, dict) and album.get("name") else None,

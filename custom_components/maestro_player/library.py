@@ -13,7 +13,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
 
 from .helpers import attempt, item_out, item_source, playing_uri, plain, run, target, val
-from .queue import watcher
+from .queue import LIBRARY_LISTS, watcher
 
 _HIDDEN_PROVIDERS = {"builtin"}
 _BROWSE_LIMIT = 500
@@ -24,6 +24,13 @@ _SEARCH_OTHERS = 8
 _SEARCH_GROUPS = {
     "tracks": "track", "artists": "artist", "albums": "album", "playlists": "playlist",
     "radio": "radio", "podcasts": "podcast", "audiobooks": "audiobook",
+}
+_FILE_EXT = re.compile(r"\.(mp3|flac|m4a|mp4|aac|ogg|oga|opus|wav|wma|aiff?|alac|ape|dsf)$", re.IGNORECASE)
+_TABS: dict[str, dict[str, Any]] = {
+    "favorites": {"types": ("playlist", "album", "track", "artist", "radio"), "favorite": True, "each": 25},
+    "recent": {"history": "recent"},
+    "frequent": {"history": "frequent"},
+    **{kind: {"types": (kind,)} for kind in ("playlist", "artist", "album", "track", "radio", "podcast", "audiobook")},
 }
 _last_sync: dict[str, float] = {}
 
@@ -55,15 +62,16 @@ async def ws_providers(hass: HomeAssistant, connection, msg: dict[str, Any]) -> 
     await run(connection, msg, _do())
 
 
-def _sync_if_unimported(hass: HomeAssistant, mass: Any, path: str, items: list[dict]) -> None:
+def _sync_if_unimported(hass: HomeAssistant, mass: Any, path: str, items: list[dict]) -> bool:
     instance = path.split("://", 1)[0]
     if not instance or not any(
         it.get("media_type") in _SYNC_TYPES and str(it.get("uri") or "").startswith(f"{instance}://") for it in items
     ):
-        return
+        return False
     now = time.monotonic()
-    if now - _last_sync.get(instance, 0) < _SYNC_COOLDOWN:
-        return
+    last = _last_sync.get(instance)
+    if last is not None and now - last < _SYNC_COOLDOWN:
+        return True
     _last_sync[instance] = now
 
     async def _sync() -> None:
@@ -73,6 +81,20 @@ def _sync_if_unimported(hass: HomeAssistant, mass: Any, path: str, items: list[d
             _last_sync.pop(instance, None)
 
     hass.async_create_background_task(_sync(), f"maestro_player_sync_{instance}")
+    return True
+
+
+def _browse_rows(path: str, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    prefix = f"{path.split('://', 1)[0]}://"
+    rows = []
+    for it in items:
+        if it["media_type"] == "folder" and (it.get("name") == ".." or not it.get("path")):
+            continue
+        if it["media_type"] == "track" and str(it.get("uri") or "").startswith(prefix):
+            it = {**it, "name": _FILE_EXT.sub("", str(it.get("name") or ""))}
+        rows.append(it)
+    rows.sort(key=lambda it: it["media_type"] != "folder")
+    return rows
 
 
 @websocket_api.websocket_command(
@@ -88,42 +110,61 @@ async def ws_browse(hass: HomeAssistant, connection, msg: dict[str, Any]) -> Non
         mass, _pid, _qid = target(hass, connection, msg["entity_id"], POLICY_READ)
         raw = await mass.send_command("music/browse", path=msg["path"])
         out = [item_out(mass, obj) for obj in list(raw or [])[:_BROWSE_LIMIT]]
-        _sync_if_unimported(hass, mass, msg["path"], out)
-        return out
+        syncing = _sync_if_unimported(hass, mass, msg["path"], out)
+        return {"items": _browse_rows(msg["path"], out), "syncing": syncing}
 
     await run(connection, msg, _do())
 
 
+async def _history(mass: Any, kind: str, limit: int) -> list[dict[str, Any]]:
+    if kind == "frequent":
+        items = await mass.send_command("music/tracks/library_items", order_by="play_count_desc", played_only=True, limit=limit)
+        return [item_out(mass, it) for it in items or []]
+    recent = await mass.send_command("music/recently_played_items", limit=limit, media_types=["track"])
+    refs = [plain(r) or {} for r in recent or []]
+    gate = asyncio.Semaphore(_LOOKUPS)
+
+    async def lookup(ref: dict[str, Any]) -> Any:
+        if not ref.get("uri"):
+            return None
+        async with gate:
+            return await attempt(mass.send_command("music/item_by_uri", uri=ref["uri"]))
+
+    full = await asyncio.gather(*(lookup(r) for r in refs))
+    return [item_out(mass, f or r) for r, f in zip(refs, full)]
+
+
+async def _library_items(mass: Any, kind: str, favorite: bool, limit: int) -> list[dict[str, Any]]:
+    args: dict[str, Any] = {"limit": limit}
+    if favorite:
+        args["favorite"] = True
+    items = await mass.send_command(f"music/{LIBRARY_LISTS[kind]}/library_items", **args)
+    return [{**item_out(mass, it), "owner": None} for it in items or []]
+
+
 @websocket_api.websocket_command(
     {
-        vol.Required("type"): "maestro_player/player/history",
+        vol.Required("type"): "maestro_player/player/library",
         vol.Required("entity_id"): cv.entity_id,
-        vol.Required("kind"): vol.In(["recent", "frequent"]),
+        vol.Required("tab"): vol.In(list(_TABS)),
         vol.Optional("limit", default=50): vol.All(int, vol.Range(min=1, max=500)),
     }
 )
 @websocket_api.async_response
-async def ws_history(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+async def ws_library(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     async def _do():
         mass, _pid, _qid = target(hass, connection, msg["entity_id"], POLICY_READ)
-        limit = msg["limit"]
-        if msg["kind"] == "frequent":
-            items = await mass.send_command(
-                "music/tracks/library_items", order_by="play_count_desc", played_only=True, limit=limit
-            )
-            return [item_out(mass, it) for it in items or []]
-        recent = await mass.send_command("music/recently_played_items", limit=limit, media_types=["track"])
-        refs = [plain(r) or {} for r in recent or []]
-        gate = asyncio.Semaphore(_LOOKUPS)
-
-        async def lookup(ref: dict[str, Any]) -> Any:
-            if not ref.get("uri"):
-                return None
-            async with gate:
-                return await attempt(mass.send_command("music/item_by_uri", uri=ref["uri"]))
-
-        full = await asyncio.gather(*(lookup(r) for r in refs))
-        return [item_out(mass, f or r) for r, f in zip(refs, full)]
+        tab = _TABS[msg["tab"]]
+        if "history" in tab:
+            return await _history(mass, tab["history"], msg["limit"])
+        limit = tab.get("each") or msg["limit"]
+        kinds = tab["types"]
+        if len(kinds) == 1:
+            return await _library_items(mass, kinds[0], bool(tab.get("favorite")), limit)
+        parts = await asyncio.gather(
+            *(_library_items(mass, kind, bool(tab.get("favorite")), limit) for kind in kinds), return_exceptions=True
+        )
+        return [row for part in parts if not isinstance(part, BaseException) for row in part]
 
     await run(connection, msg, _do())
 
@@ -282,4 +323,4 @@ async def ws_search(hass: HomeAssistant, connection, msg: dict[str, Any]) -> Non
     await run(connection, msg, _do())
 
 
-COMMANDS = (ws_providers, ws_browse, ws_history, ws_favorite, ws_search)
+COMMANDS = (ws_providers, ws_browse, ws_library, ws_favorite, ws_search)

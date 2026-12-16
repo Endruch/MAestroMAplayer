@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-import random
 import time
 from collections.abc import Callable
 from typing import Any
@@ -31,8 +30,6 @@ from .helpers import (
     queue_items,
     resolve,
     run,
-    source_name,
-    station,
     target,
     val,
 )
@@ -43,10 +40,11 @@ _QUEUE_BEFORE = 50
 _QUEUE_LIMIT = 300
 _KEEP = 2000
 _STREAM_TTL = 2700
+_PLAYED_KEEP = 300
 _STREAM_PROVIDERS = ("pandora",)
 _FAV_PAGE = 500
 _FAV_MAX = 20000
-_LIBRARY_LISTS = {"track": "tracks", "radio": "radios", "album": "albums", "artist": "artists",
+LIBRARY_LISTS = {"track": "tracks", "radio": "radios", "album": "albums", "artist": "artists",
                   "playlist": "playlists", "podcast": "podcasts", "audiobook": "audiobooks"}
 LOCKED = "Played and playing tracks can't be changed while music plays"
 _MEDIA_EVENTS = ("MEDIA_ITEM_ADDED", "MEDIA_ITEM_UPDATED", "MEDIA_ITEM_DELETED", "FAVORITE_UPDATED")
@@ -76,6 +74,7 @@ class QueueWatcher:
         self.current: dict[str, Any] = {}
         self.seen: dict[str, dict[str, float]] = {}
         self.ended: dict[str, dict[str, float]] = {}
+        self.library = 0
         self.unsub_entries = async_dispatcher_connect(hass, SIGNAL_CONFIG_ENTRY_CHANGED, self._entry_changed)
 
     @callback
@@ -190,6 +189,8 @@ class QueueWatcher:
     def _media_handler(self, key: int):
         def handler(_event: Any) -> None:
             self.favorites.pop(key, None)
+            self.library += 1
+            self._notify("media", "", None)
 
         return handler
 
@@ -217,7 +218,7 @@ class QueueWatcher:
         uris: set[str] = set()
         loaded: set[str] = set()
         for media_type in {str(m) for m in media_types}:
-            name = _LIBRARY_LISTS.get(media_type)
+            name = LIBRARY_LISTS.get(media_type)
             if not name:
                 continue
             if media_type not in cache:
@@ -288,29 +289,6 @@ def _queue_image(mass: Any, qi: dict[str, Any]) -> str | None:
 
 
 @websocket_api.websocket_command(
-    {vol.Required("type"): "maestro_player/player/queue/get", vol.Required("entity_id"): cv.entity_id}
-)
-@websocket_api.async_response
-async def ws_queue_get(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
-    async def _do():
-        mass, _pid, qid = target(hass, connection, msg["entity_id"], POLICY_READ)
-        watcher(hass).ensure(mass)
-        queue = await get_queue(mass, qid)
-        return {
-            "source": source_name(mass, queue.get("current_item")),
-            "queue_id": queue.get("queue_id", qid),
-            "is_dynamic": bool(queue.get("is_dynamic")),
-            "station": station(queue),
-            "items": int(queue.get("items") or 0),
-            "elapsed_time": queue.get("elapsed_time"),
-            "elapsed_time_last_updated": queue.get("elapsed_time_last_updated"),
-            "state": val(queue.get("state")),
-        }
-
-    await run(connection, msg, _do())
-
-
-@websocket_api.websocket_command(
     {vol.Required("type"): "maestro_player/player/queue/subscribe", vol.Required("entity_id"): cv.entity_id}
 )
 @callback
@@ -347,26 +325,6 @@ def ws_queue_subscribe(hass: HomeAssistant, connection, msg: dict[str, Any]) -> 
 
 
 @websocket_api.websocket_command(
-    {vol.Required("type"): "maestro_player/player/queue/next", vol.Required("entity_id"): cv.entity_id}
-)
-@websocket_api.async_response
-async def ws_queue_next(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
-    async def _do():
-        mass, _pid, qid = target(hass, connection, msg["entity_id"], POLICY_CONTROL)
-        queue = await get_queue(mass, qid)
-        count = int(queue.get("items") or 0)
-        idx = queue.get("current_index")
-        at_end = idx is not None and count > 1 and idx >= count - 1
-        if queue.get("shuffle_enabled") and not queue.get("is_dynamic") and val(queue.get("repeat_mode")) != "one" and at_end:
-            pick = random.choice([i for i in range(count) if i != idx])
-            await mass.send_command("player_queues/play_index", queue_id=qid, index=pick)
-            return {"index": pick, "random": True}
-        return {"random": False}
-
-    await run(connection, msg, _do())
-
-
-@websocket_api.websocket_command(
     {vol.Required("type"): "maestro_player/player/queue/items", vol.Required("entity_id"): cv.entity_id}
 )
 @websocket_api.async_response
@@ -377,7 +335,7 @@ async def ws_queue_items(hass: HomeAssistant, connection, msg: dict[str, Any]) -
         watch.ensure(mass)
         queue = await get_queue(mass, qid)
         current = queue.get("current_index")
-        boundary, lowest = bounds(queue)
+        boundary = bounds(queue)[0]
         offset = max(0, (current or 0) - _QUEUE_BEFORE)
         raw = await queue_items(mass, qid, _QUEUE_LIMIT, offset)
         dynamic = bool(queue.get("is_dynamic"))
@@ -386,27 +344,54 @@ async def ws_queue_items(hass: HomeAssistant, connection, msg: dict[str, Any]) -
         ended = watch.ended.get(qid, {})
         types = {val((qi.get("media_item") or {}).get("media_type")) for qi in raw}
         favorites, loaded = await watch.favorite_uris(mass, types)
+        now = time.time()
+        played = float(queue.get("elapsed_time") or 0)
+        played_at = float(queue.get("elapsed_time_last_updated") or now)
+        before: dict[int, float] = {}
+        gap = 0.0
+        for pos in range(len(raw) - 1, -1, -1):
+            index = offset + pos
+            if current is not None and index < current:
+                before[index] = gap
+                gap += float(raw[pos].get("duration") or 0)
         items = []
         for pos, qi in enumerate(raw):
             media = qi.get("media_item") or {}
+            index = offset + pos
+            item_id = qi.get("queue_item_id")
+            available = qi.get("available", True)
+            is_current = index == current
+            past = current is not None and index < current
+            hide_at = None
+            if past:
+                ended_at = ended.get(item_id)
+                hide_at = (ended_at if ended_at is not None else played_at - played - before[index]) + _PLAYED_KEEP
+            if dynamic and not is_current:
+                if not available:
+                    continue
+                if media and _expires(media) and item_id in seen:
+                    expires = seen[item_id] + _STREAM_TTL
+                    hide_at = expires if hide_at is None else min(hide_at, expires)
+            if hide_at is not None and hide_at <= now:
+                continue
             row = item_out(mass, media) if media else {"name": qi.get("name")}
             row.update({
-                "queue_item_id": qi.get("queue_item_id"),
-                "index": offset + pos,
+                "queue_item_id": item_id,
+                "index": index,
                 "name": row.get("name") or qi.get("name"),
                 "duration": qi.get("duration") or media.get("duration"),
                 "favorite": media.get("uri") in favorites
                 if str(val(media.get("media_type"))) in loaded
                 else bool(media.get("favorite")),
-                "available": qi.get("available", True),
+                "available": available,
                 "source": item_source(mass, media) if media else None,
+                "past": past,
+                "current": is_current,
+                "locked": boundary is not None and index <= boundary,
+                "hide_at": hide_at,
             })
             if not row.get("image"):
                 row["image"] = _queue_image(mass, qi)
-            if (ended_at := ended.get(qi.get("queue_item_id"))) is not None:
-                row["ended_at"] = ended_at
-            if dynamic and media and _expires(media) and qi.get("queue_item_id") in seen:
-                row["expires_at"] = seen[qi["queue_item_id"]] + _STREAM_TTL
             items.append(row)
         stream = None
         details = (queue.get("current_item") or {}).get("streamdetails") or {}
@@ -422,11 +407,9 @@ async def ws_queue_items(hass: HomeAssistant, connection, msg: dict[str, Any]) -
             "total": int(queue.get("items") or 0),
             "offset": offset,
             "current_index": current,
-            "boundary": boundary,
-            "lowest": lowest,
             "stream": stream,
             "dynamic": dynamic,
-            "now": time.time(),
+            "now": now,
             "items": items,
         }
 
@@ -477,34 +460,17 @@ async def ws_queue_action(hass: HomeAssistant, connection, msg: dict[str, Any]) 
             new.insert(dest, items[at])
         if val(queue.get("state")) in ("playing", "paused"):
             raise HomeAssistantError(LOCKED)
-        await _rebuild_queue(mass, qid, queue, items, new)
+        await _rebuild_queue(mass, qid, new)
         return {"ok": True, "rebuilt": True}
 
     await run(connection, msg, _do())
 
 
-async def _rebuild_queue(mass: Any, qid: str, queue: dict, old: list[dict], new: list[dict]) -> None:
-    state = val(queue.get("state"))
-    current = queue.get("current_index")
-    cur_id = old[current].get("queue_item_id") if isinstance(current, int) and current < len(old) else None
-    new = [qi for qi in new if item_uri(qi)]
-    new_ids = [qi.get("queue_item_id") for qi in new]
-    uris = [item_uri(qi) for qi in new]
-    if not uris:
-        await mass.send_command("player_queues/clear", queue_id=qid)
-        return
-    if state not in ("playing", "paused"):
-        await mass.send_command("player_queues/clear", queue_id=qid)
+async def _rebuild_queue(mass: Any, qid: str, new: list[dict]) -> None:
+    uris = [uri for uri in map(item_uri, new) if uri]
+    await mass.send_command("player_queues/clear", queue_id=qid)
+    if uris:
         await mass.send_command("player_queues/play_media", queue_id=qid, media=uris, option="add")
-        return
-    if cur_id in new_ids:
-        start, seek = new_ids.index(cur_id), int(queue.get("elapsed_time") or 0)
-    else:
-        start, seek = min(current or 0, len(uris) - 1), 0
-    await mass.send_command("player_queues/play_media", queue_id=qid, media=uris, option="replace", shuffle=False)
-    await mass.send_command("player_queues/play_index", queue_id=qid, index=start, seek_position=seek)
-    if state == "paused":
-        await mass.send_command("player_queues/pause", queue_id=qid)
 
 
-COMMANDS = (ws_queue_get, ws_queue_subscribe, ws_queue_next, ws_queue_items, ws_queue_action)
+COMMANDS = (ws_queue_subscribe, ws_queue_items, ws_queue_action)

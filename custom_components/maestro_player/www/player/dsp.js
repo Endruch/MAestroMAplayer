@@ -14,16 +14,20 @@ export const sign = (g) => (g > 0 ? `+${g}` : String(g));
 export class DspMixin {
   _dspGet() { return this._ws('dsp/get'); }
 
-  _dspSave(config) { return this._ws('dsp/save', { config }); }
+  _dspSave() { return this._ws('dsp/save', { enabled: this._eq.enabled, preamp: this._eq.preamp, gains: this._eq.gains }); }
 
   async _dspAuto(enabled) {
     const gen = this._gen;
     const r = await this._ws('dsp/auto', enabled === undefined ? {} : { enabled });
-    if (!EQ_PRESETS.length && r?.presets?.length) EQ_PRESETS.push(...r.presets);
+    this._presets(r?.presets);
     if (!this._isCurrent(gen)) return r;
-    this._renderPresetNames();
     this._auto = !!r?.enabled;
     return r;
+  }
+
+  _presets(list) {
+    if (!EQ_PRESETS.length && list?.length) EQ_PRESETS.push(...list);
+    this._renderPresetNames();
   }
 
   async _setAuto(enabled) {
@@ -32,19 +36,21 @@ export class DspMixin {
     this._syncEq();
     try {
       await this._dspAuto(enabled);
-      if (enabled) this._autoTrackChanged();
     } catch (e) {
       if (this._isCurrent(gen)) this._eqStatus(`${this._t.error}: ${e?.message || e}`);
     }
   }
 
-  _autoTrackChanged() {
-    if (!this._auto) return;
-    clearTimeout(this._autoT);
-    this._autoT = setTimeout(() => {
+  _autoChanged(eq) {
+    const was = this._auto;
+    const preset = eq?.preset || null;
+    const applied = preset !== this._autoPreset;
+    this._auto = !!eq?.auto;
+    this._autoPreset = preset;
+    if (this._auto && applied) {
       if (this.shadowRoot.getElementById('eq')) this._loadDsp();
       else { this._dspPeeked = false; this._peekDsp(); }
-    }, 3500);
+    } else if (was !== this._auto) this._syncEq();
   }
 
   _renderPresetNames() {
@@ -205,27 +211,23 @@ export class DspMixin {
     ctx.strokeStyle = `rgba(${A},.85)`; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.stroke();
   }
 
-  _applyDsp(dsp) {
-    this._dsp = dsp || {};
-    const peq = (this._dsp.filters || []).find((f) => f.type === 'parametric_eq');
-    const bands = peq?.bands || [];
-    this._eq.gains = EQ_FREQS.map((f) => {
-      const b = bands.find((x) => Math.abs(x.frequency - f) / f < 0.12);
-      return b ? clamp(Math.round(b.gain * 10) / 10, -EQ_MAX, EQ_MAX) : 0;
-    });
-    this._eq.preamp = clamp(Math.round((peq?.preamp || 0) * 10) / 10, -EQ_MAX, EQ_MAX);
-    this._eq.enabled = !!(this._dsp.enabled && (!peq || peq.enabled));
+  _eqSig() { return JSON.stringify([this._eq.enabled, this._eq.preamp, this._eq.gains]); }
+
+  _applyDsp(r) {
+    this._eq = { enabled: !!r?.enabled, preamp: +r?.preamp || 0, gains: EQ_FREQS.map((_f, i) => +r?.gains?.[i] || 0) };
+    this._auto = !!r?.auto;
+    this._presets(r?.presets);
     this._dspLoaded = true;
-    this._dspSig = JSON.stringify(this._dspConfig());
+    this._dspSig = this._eqSig();
   }
 
   _peekDsp() {
     if (this._dspPeeked || !this._els?.eqBtn || !this._maAvailable()) return;
     this._dspPeeked = true;
     const gen = this._gen;
-    Promise.all([this._dspGet(), this._dspAuto().catch(() => null)]).then(([dsp]) => {
+    this._dspGet().then((r) => {
       if (!this._isCurrent(gen) || this._panel === 'eq' || this._config.dsp_inline) return;
-      this._applyDsp(dsp);
+      this._applyDsp(r);
       this._update();
     }).catch(() => setTimeout(() => { this._dspPeeked = false; }, 30000));
   }
@@ -235,9 +237,9 @@ export class DspMixin {
     this._eqStatus(t.connecting);
     const gen = this._gen;
     try {
-      const [dsp] = await Promise.all([this._dspGet(), this._dspAuto().catch(() => null)]);
+      const r = await this._dspGet();
       if (!this._isCurrent(gen)) return;
-      this._applyDsp(dsp);
+      this._applyDsp(r);
       this._eqStatus(this._name(this._config.entity));
       this._syncEq();
     } catch (e) {
@@ -246,7 +248,7 @@ export class DspMixin {
   }
 
   _queueSave() {
-    if (this._auto) this._setAuto(false);
+    if (this._auto) { this._auto = false; this._syncEq(); }
     clearTimeout(this._saveT);
     this._saveT = setTimeout(() => { this._saveT = null; this._saveDsp(); }, 2000);
   }
@@ -258,43 +260,21 @@ export class DspMixin {
     this._saveDsp();
   }
 
-  _dspConfig() {
-    const base = this._dsp || {};
-    const filters = base.filters || [];
-    const old = filters.find((f) => f.type === 'parametric_eq');
-    const peq = {
-      ...(old || {}),
-      type: 'parametric_eq',
-      enabled: this._eq.enabled,
-      preamp: this._eq.preamp,
-      bands: EQ_FREQS.map((f, i) => ({
-        frequency: f, gain: this._eq.gains[i], type: 'peak', enabled: true, channel: 'ALL',
-      })),
-    };
-    return {
-      output_gain: 0,
-      ...base,
-      enabled: this._eq.enabled || filters.some((f) => f !== old && f.enabled),
-      filters: old ? filters.map((f) => (f === old ? peq : f)) : [...filters, peq],
-    };
-  }
-
   async _saveDsp() {
     const t = this._t;
     if (!this._dspLoaded) return;
-    const config = this._dspConfig();
-    const sig = JSON.stringify(config);
+    const sig = this._eqSig();
     if (sig === this._dspSig) return;
     const gen = this._gen;
     this._eqStatus(t.applying);
     try {
-      await this._dspSave(config);
+      await this._dspSave();
       if (!this._isCurrent(gen)) return;
-      this._dsp = config;
       this._dspSig = sig;
       this._eqStatus(this._name(this._config.entity));
     } catch (e) {
       if (this._isCurrent(gen)) this._eqStatus(`${t.error}: ${e?.message || e}`);
     }
   }
+
 }

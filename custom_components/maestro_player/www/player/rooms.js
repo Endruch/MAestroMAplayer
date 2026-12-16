@@ -1,26 +1,14 @@
 import { P, svg, clamp, esc } from '../core/maestro-core.js';
 import { hasMedia } from './const.js';
-import { powerDown, switchPower } from './power.js';
+import { playerWS, setPower, togglePlayback } from './ma.js';
 
 export class RoomsMixin {
-  _maCandidates(hass = this._hass) {
+  _maCandidates() {
     const main = this._config.entity;
     const list = this._config.players;
     if (Array.isArray(list) && list.length) return [main, ...new Set([this._raw.entity, ...list])].filter((id, i) => i === 0 || id !== main);
-    const states = hass.states, ents = hass.entities || {};
-    const keyN = Object.keys(states).length;
-    const m = this._candMemo;
-    if (m && m.ents === ents && m.n === keyN && m.main === main) return m.ids;
-    const ids = Object.keys(states)
-      .filter((id) => id.startsWith('media_player.'))
-      .filter((id) => {
-        const a = states[id].attributes;
-        return id === main || ents[id]?.platform === 'music_assistant' || 'mass_player_type' in a || a.app_id === 'music_assistant';
-      })
-      .filter((id) => !ents[id]?.hidden)
-      .sort((x, y) => (x === main ? -1 : y === main ? 1 : (states[x].attributes.friendly_name || x).localeCompare(states[y].attributes.friendly_name || y)));
-    this._candMemo = { ents, n: keyN, main, ids };
-    return ids;
+    const rooms = this._status?.rooms;
+    return rooms?.[0] === main ? rooms : [main];
   }
 
   _maPlayers() {
@@ -87,45 +75,33 @@ export class RoomsMixin {
         if (id === main) { this._detachMain(); return; }
         if (this._group(main).includes(id)) { this._regroup({ remove: [id] }); return; }
         const pe = this._powerFor(id);
-        if (pe && !this._entityOn(pe)) {
-          row.classList.add('waking');
-          const ok = await this._powerOnAndWait(pe);
-          row.classList.remove('waking');
-          if (!ok) { this._notify(`${this._name(pe)}: ${this._t.noPower}`); return; }
-        }
         row.classList.add('waking');
-        const r = await this._regroup({ add: [id] });
+        await this._regroup({ add: [id], ...(pe ? { power: { [id]: pe } } : {}) });
         row.classList.remove('waking');
-        if (r && !this._group(main).includes(id)) {
-          setTimeout(() => {
-            if (!this._group(main).includes(id)) this._notify(this._t.cantGroup.replace('{a}', this._name(main)).replace('{b}', this._name(id)));
-          }, 3000);
-        }
       };
-      row.querySelector('.mute').onclick = () => this._call('volume_mute', { is_volume_muted: !this._state(id)?.attributes.is_volume_muted }, id);
+      const fail = (e) => this._notify(String(e?.message || e));
+      const ws = (type, data) => playerWS(this._hass, id, type, data).catch(fail);
+      row.querySelector('.mute').onclick = () => ws('mute', { group: false });
       row.querySelector('.rpower').onclick = () => {
         const pe = this._powerFor(id);
-        if (!pe) return;
-        const on = this._entityOn(pe);
-        if (on) powerDown(this._hass, id, pe, (e) => this._notify(String(e?.message || e)));
-        else switchPower(this._hass, pe, true);
+        if (pe) setPower(this._hass, id, pe, !this._entityOn(pe)).catch(fail);
       };
       const sl = row.querySelector('.slider.vol');
       const pct = row.querySelector('.pct');
       this._drag(sl, (f) => {
         this._roomDrag[id] = true; this._setSlider(sl, f); pct.textContent = `${Math.round(f * 100)}%`;
       }, (f) => {
-        this._call('volume_set', { volume_level: Math.round(f * 100) / 100 }, id);
+        ws('volume', { volume_level: f });
         setTimeout(() => { delete this._roomDrag[id]; }, 1500);
       });
       const now = row.querySelector('.rnow');
       if (now) {
-        now.querySelector('.rplay').onclick = () => this._call('media_play_pause', {}, id);
-        now.querySelector('.rnext').onclick = () => this._call('media_next_track', {}, id);
+        now.querySelector('.rplay').onclick = () => togglePlayback(this._hass, id).catch(fail);
+        now.querySelector('.rnext').onclick = () => ws('next');
         const seek = now.querySelector('.rseek');
         this._drag(seek, (f) => { this._roomSeek = { id, f }; this._setSlider(seek, f); }, (f) => {
           const dur = +this._state(id)?.attributes.media_duration || 0;
-          if (dur) this._call('media_seek', { seek_position: Math.round(f * dur) }, id);
+          if (dur) ws('seek', { position: f * dur });
           setTimeout(() => { this._roomSeek = null; }, 1500);
         });
       }

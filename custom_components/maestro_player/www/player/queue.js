@@ -3,7 +3,6 @@ import { CLOSE_P, GRIP_P, HEART_P, HEART_OUT_P, fmt, bgStyle } from './const.js'
 
 const QUEUE_POLL = 10000;
 const QUEUE_REPAINT = 30000;
-const PLAYED_KEEP = 300;
 
 export class QueueMixin {
   _setLibQueue(on) {
@@ -119,11 +118,7 @@ export class QueueMixin {
     return this._ws('queue/action', { action, queue_item_id: item.queue_item_id, pos_shift: posShift });
   }
 
-  _qState(it) {
-    const q = this._queue;
-    const cur = q.current_index;
-    return { past: cur != null && it.index < cur, current: it.index === cur, locked: q.boundary != null && it.index <= q.boundary };
-  }
+  _qState(it) { return { past: !!it.past, current: !!it.current, locked: !!it.locked }; }
 
   _queueRowHtml(it, st, q) {
     const t = this._t;
@@ -152,25 +147,12 @@ export class QueueMixin {
     if (!q.items.length) { this._queueMsg(list, this._t.queueEmpty); return; }
     const keep = list.scrollTop;
     const serverNow = Date.now() / 1000 - (q.skew || 0);
-    const cur = q.current_index;
-    const pos = this._qPos;
-    const playedNow = pos ? pos.elapsed + (this._state()?.state === 'playing' ? (Date.now() - pos.at) / 1000 : 0) : 0;
-    const between = new Map();
-    let acc = 0;
-    for (let k = q.items.length - 1; k >= 0; k--) {
-      const x = q.items[k];
-      if (cur == null || x.index >= cur) continue;
-      between.set(x.index, acc);
-      acc += +x.duration || 0;
-    }
-    const endedAgo = (it) => (it.ended_at ? serverNow - it.ended_at : (between.get(it.index) || 0) + playedNow);
     const prev = this._qRows || new Map();
     const rows = new Map();
     const nodes = [];
     q.items.forEach((it, i) => {
       const st = this._qState(it);
-      if (st.past && endedAgo(it) > PLAYED_KEEP) return;
-      if (q.dynamic && !st.current && (!it.available || (it.expires_at && serverNow > it.expires_at))) return;
+      if (it.hide_at && serverNow > it.hide_at) return;
       const html = this._queueRowHtml(it, st, q);
       const key = it.queue_item_id || `i${it.index}`;
       let entry = prev.get(key);

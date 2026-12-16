@@ -26,12 +26,12 @@ function card({ auto = false, fail = null, delay = 0 } = {}) {
   return c;
 }
 
-test('manual EQ edit turns Auto off on the server and keeps the edit', async () => {
+test('manual EQ edit switches to Manual locally and leaves Auto off to the save', async () => {
   const c = card({ auto: true });
   c._queueSave();
   assert.equal(c._auto, false);
   await tick();
-  assert.deepEqual(c.calls, [['dsp/auto', { enabled: false }]]);
+  assert.deepEqual(c.calls, []);
   assert.ok(c._saveT);
   c._flushDsp();
   assert.equal(c.saved, 1);
@@ -49,20 +49,16 @@ test('manual EQ edit with Auto off does not call the Auto endpoint', async () =>
 test('repeated edits are saved once', async () => {
   const c = card({ auto: true });
   c._queueSave(); c._queueSave(); c._queueSave();
-  await tick();
-  assert.equal(c.calls.filter(([t]) => t === 'dsp/auto').length, 1);
   c._flushDsp();
   c._flushDsp();
   assert.equal(c.saved, 1);
 });
 
-test('enabling Auto schedules a reload of the applied preset', async () => {
+test('enabling Auto asks the server and keeps the preset list', async () => {
   const c = card();
   await c._setAuto(true);
   assert.equal(c._auto, true);
   assert.deepEqual(c.calls, [['dsp/auto', { enabled: true }]]);
-  assert.ok(c._autoT);
-  clearTimeout(c._autoT);
   assert.ok(EQ_PRESETS.length > 0);
 });
 
@@ -81,8 +77,16 @@ test('Auto answer for a previous player is ignored', async () => {
   assert.equal(c._auto, false);
 });
 
-test('track change reload is skipped when Auto is off', () => {
+test('a new Auto preset from the server reloads the equalizer', () => {
   const c = card();
-  c._autoTrackChanged();
-  assert.equal(c._autoT, undefined);
+  let loads = 0;
+  c._dspPeeked = true;
+  c._peekDsp = () => { loads += 1; };
+  c._autoChanged({ auto: true, preset: 'Rock' });
+  c._autoChanged({ auto: true, preset: 'Rock' });
+  assert.equal(loads, 1);
+  assert.equal(c._auto, true);
+  c._autoChanged({ auto: false, preset: null });
+  assert.equal(loads, 1);
+  assert.equal(c._auto, false);
 });

@@ -39,6 +39,26 @@ class Marker:
         self.kwargs = kwargs
 
 
+class Required(Marker):
+    pass
+
+
+class Optional(Marker):
+    pass
+
+
+class Exclusive(Marker):
+    pass
+
+
+def websocket_command(schema):
+    def wrap(fn):
+        fn.schema = schema
+        return fn
+
+    return wrap
+
+
 class Store:
     def __init__(self, hass, version, key):
         self.hass = hass
@@ -74,6 +94,32 @@ def async_dispatcher_connect(hass, signal, target):
     return unsub
 
 
+class ConfigFlow:
+    domain = None
+
+    def __init_subclass__(cls, domain=None, **kwargs):
+        super().__init_subclass__(**kwargs)
+        if domain is not None:
+            cls.domain = domain
+
+    def async_create_entry(self, *, title, data, **kwargs):
+        return {"type": "create_entry", "title": title, "data": data, **kwargs}
+
+    def async_show_form(self, *, step_id, **kwargs):
+        return {"type": "form", "step_id": step_id, **kwargs}
+
+
+class StaticPathConfig:
+    def __init__(self, url_path, path, cache_headers=True):
+        self.url_path = url_path
+        self.path = path
+        self.cache_headers = cache_headers
+
+
+def add_extra_js_url(hass, url):
+    hass.extra_js.append(url)
+
+
 class EventType:
     QUEUE_ITEMS_UPDATED = "queue_items_updated"
     QUEUE_UPDATED = "queue_updated"
@@ -86,11 +132,10 @@ class EventType:
 def install():
     if "homeassistant.exceptions" in sys.modules:
         return
-    passthrough = lambda *_a, **_k: (lambda fn: fn)
-    _module("voluptuous", Required=Marker, Optional=Marker, Exclusive=Marker, In=Marker, Any=Marker)
+    _module("voluptuous", Required=Required, Optional=Optional, Exclusive=Exclusive, In=Marker, Any=Marker, All=Marker, Range=Marker, Coerce=Marker, Length=Marker)
     _module(
         "homeassistant.components.websocket_api",
-        websocket_command=passthrough,
+        websocket_command=websocket_command,
         async_response=lambda fn: fn,
         async_register_command=lambda *_a, **_k: None,
         event_message=lambda msg_id, data: {"id": msg_id, "type": "event", "event": data},
@@ -105,8 +150,18 @@ def install():
     _module("homeassistant.helpers.event", async_track_state_change_event=async_track_state_change_event)
     _module("homeassistant.helpers.storage", Store=Store)
     _module("homeassistant.helpers.dispatcher", async_dispatcher_connect=async_dispatcher_connect)
-    _module("homeassistant.config_entries", SIGNAL_CONFIG_ENTRY_CHANGED="config_entry_changed")
+    _module("homeassistant.helpers.typing", ConfigType=dict)
+    _module("homeassistant.components.frontend", add_extra_js_url=add_extra_js_url)
+    _module("homeassistant.components.http", StaticPathConfig=StaticPathConfig)
+    _module(
+        "homeassistant.config_entries",
+        SIGNAL_CONFIG_ENTRY_CHANGED="config_entry_changed",
+        ConfigEntry=object,
+        ConfigFlow=ConfigFlow,
+        ConfigFlowResult=dict,
+    )
     _module("music_assistant_models.enums", EventType=EventType)
+    _module("music_assistant_models.media_items", media_from_dict=lambda data: data)
 
 
 def load(name):

@@ -1,8 +1,8 @@
 import { P, svg, clamp, THEME_NAMES, THEME_LABELS, DEFAULT_THEME, resolveTheme, openPopup } from '../core/maestro-core.js';
 import { TAG, TEXT, hasMedia, mediaDuration, livePosition, assetUrl } from './const.js';
 import { BADGE_STYLE } from './styles.js';
-import { powerDown, switchPower, entityOn } from './power.js';
-import { togglePlayback } from './ma.js';
+import { entityOn } from './power.js';
+import { playerWS, setPower, togglePlayback } from './ma.js';
 import { MaestroPlayerCard } from './card.js';
 import { shadeFor } from './tone.js';
 
@@ -88,12 +88,9 @@ export class MaestroPlayerBadge extends HTMLElement {
     this._cache = {};
     this._els.next.setAttribute('aria-label', TEXT.next);
     if (this._els.power) this._els.power.setAttribute('aria-label', TEXT.power);
-    const call = (svc, data = {}, id = c.entity) => this._hass.callService('media_player', svc, { entity_id: id, ...data });
-    this._els.play.onclick = (e) => {
-      e.stopPropagation();
-      togglePlayback(this._hass, this._src || c.entity).catch((err) => this.dispatchEvent(new CustomEvent('hass-notification', { detail: { message: String(err?.message || err) }, bubbles: true, composed: true })));
-    };
-    this._els.next.onclick = (e) => { e.stopPropagation(); call('media_next_track', {}, this._src || c.entity); };
+    const fail = (err) => this.dispatchEvent(new CustomEvent('hass-notification', { detail: { message: String(err?.message || err) }, bubbles: true, composed: true }));
+    this._els.play.onclick = (e) => { e.stopPropagation(); togglePlayback(this._hass, c.entity).catch(fail); };
+    this._els.next.onclick = (e) => { e.stopPropagation(); playerWS(this._hass, c.entity, 'next').catch(fail); };
     const open = () => {
       if (c.popup === false) this.dispatchEvent(new CustomEvent('hass-more-info', { detail: { entityId: c.entity }, bubbles: true, composed: true }));
       else this._openPopup();
@@ -103,8 +100,7 @@ export class MaestroPlayerBadge extends HTMLElement {
     if (this._els.power) this._els.power.onclick = (ev) => {
       ev.stopPropagation();
       const on = this._powerOn();
-      if (on) powerDown(this._hass, c.entity, c.power_entity);
-      else switchPower(this._hass, c.power_entity, true);
+      setPower(this._hass, c.entity, c.power_entity, !on).catch(fail);
       this._pending = !on; clearTimeout(this._pT);
       this._pT = setTimeout(() => { this._pending = null; this._update(); }, 20000);
       this._update();
