@@ -2,18 +2,15 @@ import { asset } from './assets.js';
 import { html } from './template.js';
 import { STYLE } from './styles.js';
 
-const FONTS = { 'MAestro Hand': 'hand.ttf', 'MAestro Clock': 'clock.ttf' };
+const FONT = 'MAestro Hand';
 
-let loaded = false;
+let font = null;
 
 function load() {
-  if (loaded) return;
-  loaded = true;
-  for (const [name, file] of Object.entries(FONTS)) {
-    const font = new FontFace(name, `url("${asset(file)}")`, { display: 'swap' });
-    document.fonts.add(font);
-    font.load().catch(() => {});
-  }
+  if (font) return;
+  font = new FontFace(FONT, `url("${asset('hand.ttf')}")`, { display: 'swap' });
+  document.fonts.add(font);
+  font.load().catch(() => {});
 }
 
 export const cassette = {

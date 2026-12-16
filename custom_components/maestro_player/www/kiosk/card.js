@@ -2,11 +2,15 @@ import { clamp } from '../core/maestro-core.js';
 import { MaestroPlayerCard } from '../player/card.js';
 import { togglePlayback } from '../player/ma.js';
 import { TAG, TEXT, DEFAULTS, readConfig } from './const.js';
+import { openCardEditor } from './dashboard.js';
 import { IdleTimer } from './idle.js';
 import { bindKnob } from './knob.js';
-import { KioskRoomsMixin } from './rooms.js';
-import { Saver } from './saver.js';
+import { withMedia } from './media.js';
+import { arrange } from './views.js';
+import { withRooms } from './rooms.js';
+import { SAVER_STYLE, Saver, saverHtml } from './saver/index.js';
 import { SKIN } from './skins/index.js';
+import { STAGE_STYLE, Stage } from './stage.js';
 import { VuMeter } from './vu.js';
 
 const VOLUME_STEP = 0.02;
@@ -14,28 +18,79 @@ const VOLUME_RATE = 250;
 const HOLD = 1500;
 const TITLE_MIN = 0.55;
 const MINUTE = 60000;
+const OFF_IDLE = 30000;
 const FIXED = { mode: 'section', collapsible: false };
 const IDS = {
-  card: 'card', title: 'title', artist: 'artist', vol: 'vol', volPct: 'volPct', muteBtn: 'muteBtn', roomList: 'roomList',
+  card: 'card', title: 'title', artist: 'artist', vol: 'vol', muteBtn: 'muteBtn', settings: 'settingsBtn', roomList: 'roomList',
   progress: 'progress', canvas: 'viz', wave: 'wave', seek: 'seek', pos: 'pos', dur: 'dur', counter: 'counter',
-  info: 'infoBtn', fav: 'favBtn', shuffle: 'shuffleBtn', play: 'playBtn', repeat: 'repeatBtn', panel: 'panel', powerBtn: 'powerBtn',
+  cover: 'cover', info: 'infoInline', infoBox: 'infoBox', infoBtn: 'infoBtn', fav: 'favBtn', shuffle: 'shuffleBtn', play: 'playBtn', repeat: 'repeatBtn', panel: 'panel', power: 'powerBtn', srcName: 'srcName',
 };
 
-export class MaestroKioskCard extends MaestroPlayerCard {
+export class MaestroKioskCard extends withRooms(withMedia(MaestroPlayerCard)) {
   static getConfigElement() { return document.createElement(`${TAG}-editor`); }
 
   static getStubConfig(hass) { return { ...MaestroPlayerCard.getStubConfig(hass), ...DEFAULTS }; }
 
   setConfig(config) {
     this._kiosk = readConfig(config);
-    super.setConfig({ ...config, dsp: FIXED, library: { ...config.library, ...FIXED }, queue: FIXED });
+    this._source = config;
+    super.setConfig({ ...config, player: { ...config.player, info: this._kiosk.info }, dsp: FIXED, library: { ...config.library, ...FIXED }, queue: FIXED });
   }
 
   _wake() {
     super._wake();
     if (!this._els || this._visible === false || !this.isConnected) return;
-    this._idle ||= new IdleTimer(() => { if (!this._panel && !this.preview) this._openSaver(false); });
-    if (!this._idle.running) this._idle.start(this._kiosk.screensaver_timeout * MINUTE);
+    this._idle ||= new IdleTimer(() => this._rest());
+    this._idle.start(this._idleDelay());
+  }
+
+  _idleDelay() {
+    const { screensaver, screensaver_timeout: minutes } = this._kiosk;
+    if (!screensaver) return 0;
+    if (!this._powerOn()) return minutes * MINUTE || OFF_IDLE;
+    return this._shown()?.state === 'playing' ? 0 : minutes * MINUTE;
+  }
+
+  _rest() {
+    if (this.preview || document.hidden || this._saver.on) return;
+    this._openSaver();
+    if (this._hasPower() && this._powerOn()) this._togglePower();
+  }
+
+  get preview() { return !!this._preview; }
+
+  set preview(on) {
+    this._preview = on;
+    if (on) this._closeSaver();
+    this._place();
+  }
+
+  connectedCallback() {
+    super.connectedCallback();
+    this._place();
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    this._menus = false;
+    this._place();
+  }
+
+  _place() {
+    if (!this._stage) return;
+    this._stage.set(this.isConnected && this._kiosk.mode === 'fullscreen' && !this.preview && !this._menus);
+    this._graphDirty = true;
+    this._wake();
+  }
+
+  _openSettings() {
+    if (!openCardEditor(this, this._source)) this._notify(TEXT.yamlOnly);
+  }
+
+  _toggleMenus() {
+    if (this._kiosk.mode !== 'fullscreen') return;
+    this._menus = !this._menus;
+    this._place();
   }
 
   set layout(layout) { this.toggleAttribute('panel', layout === 'panel'); }
@@ -49,25 +104,42 @@ export class MaestroKioskCard extends MaestroPlayerCard {
     skin.load?.();
     this._theme = skin.theme;
     this._secCollapsed = {};
-    this.shadowRoot.innerHTML = `<style>${skin.style}</style>${skin.html(this)}`;
+    this._alone = this._isAlone();
+    this._layout = arrange(this._kiosk, this._alone);
+    const resting = this._saver?.on;
+    this.shadowRoot.innerHTML = `<style>${skin.style}${SAVER_STYLE}${STAGE_STYLE}</style><div class="stage" id="stage" popover="manual">${skin.html(this)}${saverHtml}</div>`;
     const $ = (id) => this.shadowRoot.getElementById(id);
     this._els = Object.fromEntries(Object.entries(IDS).map(([key, id]) => [key, $(id)]));
     this._els.bg = document.createElement('div');
+    this._roomRows = null;
     this._vu?.stop();
     this._vu = new VuMeter([...this.shadowRoot.querySelectorAll('.needle')]);
     this._saver?.close();
     this._saver = new Saver(this, $('saver'));
+    this._stage?.set(false);
+    this._stage = new Stage($('stage'), $('logo'), () => this._toggleMenus());
     this._els.digits = [...this._els.counter.children];
     this._cache = {};
     this._pic = undefined;
     this._lastPos = this._lastFrac = this._roomSig = undefined;
     this._panel = null;
+    this._infoUri = undefined;
     this._inlineDone = this._libInlineDone = this._qInlineDone = false;
     this._bindTransport($);
     this._bindSeek();
     this._bindVolume($);
+    this._bindMedia($);
     this._a11y();
     this._idle?.stop();
+    this._place();
+    if (resting && !this.preview) this._openSaver();
+  }
+
+  _isAlone() {
+    if (!this._config.show_multiroom) return true;
+    const known = this._config.players?.length || this._status?.rooms?.[0] === this._config.entity;
+    if (!this._hass || !known) return !!this._alone;
+    return this._maCandidates().filter((id) => this._state(id)).length < 2;
   }
 
   _bindTransport($) {
@@ -76,52 +148,60 @@ export class MaestroKioskCard extends MaestroPlayerCard {
     e.shuffle.onclick = () => this._command('mode', { mode: 'shuffle' });
     e.repeat.onclick = () => this._command('mode', { mode: 'repeat' });
     e.fav.onclick = () => this._toggleFavorite();
-    e.info.onclick = () => this._togglePanel('info');
+    e.infoBtn.onclick = () => this._growInfo();
+    e.settings.onclick = () => this._openSettings();
+    e.infoBtn.hidden = !this._kiosk.info;
+    if (this._kiosk.info) $('infoClose').onclick = () => this._growInfo();
     e.muteBtn.onclick = () => this._muteAll();
-    e.powerBtn.onclick = () => this._pressPower();
+    e.power.hidden = !this._hasPower();
+    e.power.onclick = () => this._togglePower();
     $('nextBtn').onclick = () => this._command('next');
     $('prevBtn').onclick = () => this._command('previous');
   }
 
-  _pressPower() {
-    if (this._hasPower()) {
-      const on = this._powerOn();
-      this._togglePower();
-      if (on) this._openSaver(true); else this._closeSaver();
-      return;
-    }
-    if (this._saver.on) { this._closeSaver(); return; }
-    this._openSaver(true);
-    if (this._group(this._config.entity).length) this._detachMain();
-    else if (this._state()?.state === 'playing') this._els.play.click();
-  }
-
-  _openSaver(silenced) {
+  _openSaver() {
     if (this._saver.on || !this._hass) return;
-    this._saver.open(silenced);
+    this._saver.open();
+    this._menus = false;
+    this._place();
     this._els.card.classList.add('saving');
     this._vu.set(false);
   }
 
   _closeSaver() {
-    if (!this._saver.on) return;
+    if (!this._saver?.on) return;
     this._saver.close();
     this._els.card.classList.remove('saving');
     this._wake();
   }
 
   _updatePower() {
-    const btn = this._els.powerBtn;
+    super._updatePower();
     const on = this._powerOn();
-    if (this._pwPending != null && on === this._pwPending) { this._pwPending = null; clearTimeout(this._pwT); }
-    btn.classList.toggle('lit', on);
-    btn.classList.toggle('pending', this._pwPending != null);
-    this._label(btn, this._hasPower() ? this._name(this._config.power_entity) : TEXT.powerOff);
+    const entity = this._config.power_entity;
+    const seen = this._power;
+    this._power = { on, entity };
+    if (!on && this._els.infoBox?.classList.contains('big')) this._growInfo();
+    if (seen && (seen.entity !== entity || seen.on === on)) return;
+    if (!on && !this.preview && this._kiosk.screensaver) this._openSaver(); else if (seen && on) this._closeSaver();
   }
 
   _changed(prev, hass) {
-    return super._changed(prev, hass) || (this._saver.on && Object.keys(hass.states).some((id) => id.startsWith('weather.') && prev.states[id] !== hass.states[id]));
+    return super._changed(prev, hass) || this._saver.watches(prev, hass)
+      || Object.values(this._config.power_entities).some((id) => prev.states[id] !== hass.states[id]);
   }
+
+  _growInfo() {
+    this._els.infoBtn.classList.toggle('on', this._els.infoBox.classList.toggle('big'));
+    this._lyIdx = -1;
+    this._wake();
+  }
+
+  _infoHost() { return this._els.info; }
+
+  _infoOpen() { return !!this._els.info; }
+
+  _infoGone() { this._els.info.replaceChildren(); }
 
   _bindSeek() {
     const move = (f) => { this._seekFrac = f; };
@@ -158,16 +238,25 @@ export class MaestroKioskCard extends MaestroPlayerCard {
   _setSlider(el, f) {
     if (el !== this._els.vol) { super._setSlider(el, f); return; }
     el.parentElement.style.setProperty('--level', f);
-    this._text(this._els.volPct, `${Math.round(f * 100)}%`);
   }
 
   _update() {
+    if (this._isAlone() !== this._alone) { this._configure(); return; }
     super._update();
+    this._paintCover();
+    this._els.settings.hidden = this._kiosk.mode !== 'fullscreen' || !this._hass.user?.is_admin;
     const playing = this._active && this._shown()?.state === 'playing';
     this._els.card.classList.toggle('playing', !!playing);
     this._fitTitle();
-    if (this._state()) this._paintRooms();
+    if (this._state() && this._els.roomList) this._paintRooms();
     if (this._saver.on) this._saver.sync();
+  }
+
+  _paintCover() {
+    const el = this._els.cover;
+    if (!el || el.dataset.pic === (this._pic || '')) return;
+    el.dataset.pic = this._pic || '';
+    el.style.backgroundImage = this._pic ? `url(${JSON.stringify(this._pic)})` : '';
   }
 
   _fitTitle() {
@@ -181,24 +270,6 @@ export class MaestroKioskCard extends MaestroPlayerCard {
     el.style.setProperty('--fit', fit);
   }
 
-  _renderSources() {
-    super._renderSources();
-    const panel = this._libPanel();
-    panel.querySelectorAll('.wtab').forEach((tab) => {
-      const label = document.createElement('span');
-      label.textContent = tab.textContent;
-      tab.replaceChildren(label);
-      tab.title = label.textContent;
-      tab.addEventListener('click', () => panel.classList.add('opened'));
-    });
-  }
-
-  _crumb(label, back) {
-    const name = this._tab ? this._tabLabel(this._tab) : '';
-    if (label == null) super._crumb(name, () => this._libPanel().classList.remove('opened'));
-    else super._crumb(`${name} / ${label}`, back);
-  }
-
   _schedule() {
     if (!this._saver?.on) super._schedule();
   }
@@ -208,6 +279,7 @@ export class MaestroKioskCard extends MaestroPlayerCard {
     super._tick(time);
     const st = this._shown();
     if (!st) return;
+    this._paintRoomSeek();
     const pos = this._seekFrac != null ? this._seekFrac * this._duration(st.attributes) : this._active ? this._position(st) : 0;
     this._paintCounter(pos);
     this._vu.set(!!this._active && st.state === 'playing', this._waveLevel(st, pos));
@@ -232,8 +304,4 @@ export class MaestroKioskCard extends MaestroPlayerCard {
     this._saver?.pause();
     this._idle?.stop();
   }
-}
-
-for (const key of Object.getOwnPropertyNames(KioskRoomsMixin.prototype)) {
-  if (key !== 'constructor') Object.defineProperty(MaestroKioskCard.prototype, key, Object.getOwnPropertyDescriptor(KioskRoomsMixin.prototype, key));
 }

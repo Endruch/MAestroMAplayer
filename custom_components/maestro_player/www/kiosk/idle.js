@@ -9,6 +9,7 @@ export class IdleTimer {
   }
 
   start(delay) {
+    if (this.running ? delay === this._delay : !delay) return;
     this.stop();
     if (!delay) return;
     this.running = true;
