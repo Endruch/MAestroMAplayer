@@ -41,6 +41,31 @@ export class RoomsMixin {
     return this._regroup({ remove: [this._config.entity] });
   }
 
+  async _toggleLink(id, row) {
+    const main = this._config.entity;
+    if (id === main) { this._detachMain(); return; }
+    if (this._group(main).includes(id)) { this._regroup({ remove: [id] }); return; }
+    const power = Object.fromEntries([main, id].map((room) => [room, this._powerFor(room)]).filter(([, entity]) => entity));
+    row.classList.add('waking');
+    await this._regroup({ add: [id], power });
+    row.classList.remove('waking');
+  }
+
+  _toggleRoomPower(id) {
+    const power = this._powerFor(id);
+    if (power) setPower(this._hass, id, power, !this._entityOn(power)).catch((e) => this._notify(String(e?.message || e)));
+  }
+
+  _roomOwnMedia(id) {
+    const st = this._state(id);
+    const a = st?.attributes || {};
+    const main = this._state()?.attributes || {};
+    const group = a.group_members || [];
+    const synced = (main.group_members || []).includes(id) || (group.length > 1 && group[0] !== id);
+    const same = !!a.media_content_id && a.media_content_id === main.media_content_id && a.media_title === main.media_title;
+    return hasMedia(st) && !synced && !same;
+  }
+
   _renderRooms() {
     const t = this._t;
     const ids = this._maPlayers();
@@ -71,21 +96,11 @@ export class RoomsMixin {
         pick.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this._selectPlayer(id); } };
       }
       const link = row.querySelector('.link');
-      link.onclick = async () => {
-        if (id === main) { this._detachMain(); return; }
-        if (this._group(main).includes(id)) { this._regroup({ remove: [id] }); return; }
-        const pe = this._powerFor(id);
-        row.classList.add('waking');
-        await this._regroup({ add: [id], ...(pe ? { power: { [id]: pe } } : {}) });
-        row.classList.remove('waking');
-      };
+      link.onclick = () => this._toggleLink(id, row);
       const fail = (e) => this._notify(String(e?.message || e));
       const ws = (type, data) => playerWS(this._hass, id, type, data).catch(fail);
       row.querySelector('.mute').onclick = () => ws('mute', { group: false });
-      row.querySelector('.rpower').onclick = () => {
-        const pe = this._powerFor(id);
-        if (pe) setPower(this._hass, id, pe, !this._entityOn(pe)).catch(fail);
-      };
+      row.querySelector('.rpower').onclick = () => this._toggleRoomPower(id);
       const sl = row.querySelector('.slider.vol');
       const pct = row.querySelector('.pct');
       this._drag(sl, (f) => {
@@ -146,11 +161,7 @@ export class RoomsMixin {
       }
       const now = row.querySelector('.rnow');
       if (now) {
-        const g = a.group_members || [];
-        const ma = this._state()?.attributes || {};
-        const synced = group.includes(id) || (g.length > 1 && g[0] !== id);
-        const same = !!a.media_content_id && a.media_content_id === ma.media_content_id && a.media_title === ma.media_title;
-        const active = hasMedia(st) && !synced && !same;
+        const active = this._roomOwnMedia(id);
         now.hidden = !active;
         if (active) {
           const play = st.state === 'playing' ? svg(P.pause) : svg(P.play);

@@ -292,6 +292,7 @@ export class MaestroPlayerCard extends HTMLElement {
           </div>
         </div>
         <div class="panel" id="panel"></div>
+        ${this._hasPower() ? '<div class="offclock"><div class="oc-time"><span></span><span class="oc-half"></span></div><span class="oc-date"></span></div>' : ''}
         ${this._hasPower() ? `<button class="btn sm power" id="powerBtn">${svg(P.power)}</button>` : ''}
         ${this._hasPower() && c.show_multiroom ? `<button class="btn sm roomsoff" id="roomsOff">${SPEAKERS_SVG}</button><span class="divider roomsoff-div" id="roomsOffDiv"></span>` : ''}
         </div>
@@ -314,6 +315,7 @@ export class MaestroPlayerCard extends HTMLElement {
     this._libInlineDone = false;
     this._qInlineDone = false;
 
+    this._bindOffClock(this.shadowRoot.querySelector('.offclock'));
     if (this._els.power) this._els.power.onclick = () => this._togglePower();
     $('sourceBtn').onclick = () => this._togglePanel('src');
     if (this._els.info) this._els.info.onclick = () => this._togglePanel('info');
@@ -565,6 +567,7 @@ export class MaestroPlayerCard extends HTMLElement {
     clearTimeout(this._slowT);
     this._raf = null;
     this._slowT = null;
+    this._offClock?.stop();
   }
 
   _schedule() {
@@ -576,6 +579,7 @@ export class MaestroPlayerCard extends HTMLElement {
 
   _tick(time) {
     if (!this._config || !this._els) return;
+    this._runOffClock();
     const st = this._shown();
     if (!st) return;
     const active = this._active;
@@ -589,7 +593,7 @@ export class MaestroPlayerCard extends HTMLElement {
     if (txt !== this._lastPos) { this._lastPos = txt; this._els.pos.textContent = txt; }
     this._drawWave(frac);
     if (this._panel === 'eq' || this._config.dsp_inline) this._drawEqGraph();
-    if (this._panel === 'info' && this._lrc && this._infoTab === 'lyrics') this._syncLyrics(st);
+    if (this._infoOpen() && this._lrc && this._infoTab === 'lyrics') this._syncLyrics(st);
     if (this._panel === 'rooms' && time - (this._roomsT || 0) > 500) { this._roomsT = time; this._roomsProgress(); }
   }
 
@@ -678,7 +682,12 @@ export class MaestroPlayerCard extends HTMLElement {
 
   _name(id) { return this._state(id)?.attributes.friendly_name || id; }
 
-  _eqStatus(text) { const el = this.shadowRoot.getElementById('eqStatus'); if (el) el.textContent = text || ''; }
+  _eqStatus(text, failed = false) {
+    const el = this.shadowRoot.getElementById('eqStatus');
+    if (!el) return;
+    el.textContent = text || '';
+    el.classList.toggle('failed', failed);
+  }
 }
 
 for (const mixin of [WaveMixin, PowerMixin, InfoMixin, LibraryMixin, SearchMixin, QueueMixin, RoomsMixin, MaMixin, StatusMixin, DspMixin, AddMenuMixin]) {

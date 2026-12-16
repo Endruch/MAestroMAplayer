@@ -440,7 +440,7 @@ async def ws_queue_action(hass: HomeAssistant, connection, msg: dict[str, Any]) 
         items = await queue_items(mass, qid, int(queue.get("items") or 0) + 10)
         ids = [qi.get("queue_item_id") for qi in items]
         if item not in ids:
-            raise HomeAssistantError("Item is no longer in the queue")
+            raise HomeAssistantError("Item is no longer in the playlist")
         at = ids.index(item)
         boundary, lowest = bounds(queue)
         free = boundary is None or at > boundary

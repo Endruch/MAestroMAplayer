@@ -69,8 +69,14 @@ export class InfoMixin {
     this._infoUri = uri;
     this._lrc = null;
     this._applyInfo();
-    if (this._panel === 'info') { if (uri) this._renderInfo(); else this._togglePanel('info'); }
+    if (this._infoOpen()) { if (uri) this._renderInfo(); else this._infoGone(); }
   }
+
+  _infoHost() { return this._els.panel; }
+
+  _infoOpen() { return this._panel === 'info'; }
+
+  _infoGone() { this._togglePanel('info'); }
 
   _applyInfo() {
     const i = this._status?.info;
@@ -78,7 +84,7 @@ export class InfoMixin {
     const changed = fresh !== this._info;
     this._info = fresh;
     this._infoLoading = !!this._infoUri && !fresh && this._maAvailable();
-    if (changed && fresh && this._panel === 'info') this._renderInfo();
+    if (changed && fresh && this._infoOpen()) this._renderInfo();
   }
 
   _renderInfo() {
@@ -92,7 +98,8 @@ export class InfoMixin {
     if (i.track_description) tabs.push(['track', t.aboutTrack]);
     if (!tabs.some(([k]) => k === this._infoTab)) this._infoTab = tabs[0]?.[0];
     const meta = [i.artist || a.media_artist, i.album || a.media_album_name, i.year].filter(Boolean).join(' · ');
-    this._els.panel.innerHTML = `
+    const host = this._infoHost();
+    host.innerHTML = `
       <div class="info-wrap">
         <div class="info-art" ${bgStyle(pic)}></div>
         <div class="info-col">
@@ -102,10 +109,10 @@ export class InfoMixin {
         </div>
       </div>`;
     this._bindClose();
-    this._els.panel.querySelectorAll('[data-itab]').forEach((b) => {
+    host.querySelectorAll('[data-itab]').forEach((b) => {
       b.onclick = () => {
         this._infoTab = b.dataset.itab;
-        this._els.panel.querySelectorAll('[data-itab]').forEach((x) => x.classList.toggle('on', x === b));
+        host.querySelectorAll('[data-itab]').forEach((x) => x.classList.toggle('on', x === b));
         this._fillInfoBody();
       };
     });

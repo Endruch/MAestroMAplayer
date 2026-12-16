@@ -1,3 +1,4 @@
+import { MinuteTimer, clockText } from '../core/clock.js';
 import { setPower } from './ma.js';
 
 const OFF = ['off', 'standby', 'unavailable', 'unknown'];
@@ -26,6 +27,21 @@ export class PowerMixin {
 
   _powerOn() { return !this._hasPower() || entityOn(this._hass, this._config.power_entity); }
 
+  _bindOffClock(root) {
+    this._offClock?.stop();
+    this._offClock = root && new MinuteTimer(() => {
+      const { time, period, date } = clockText(this._hass);
+      const [hour, half, day] = root.querySelectorAll('span');
+      this._text(hour, time);
+      this._text(half, period);
+      this._text(day, date);
+    });
+  }
+
+  _runOffClock() {
+    if (this._offClock && this._hass && !this._powerOn()) this._offClock.start(); else this._offClock?.stop();
+  }
+
   _updatePower() {
     const btn = this._els.power;
     if (!btn) return;
@@ -37,6 +53,7 @@ export class PowerMixin {
     btn.setAttribute('aria-label', btn.title);
     btn.setAttribute('aria-pressed', String(on));
     this._els.card.classList.toggle('off', !on);
+    this._runOffClock();
     if (!on) requestAnimationFrame(() => this._placeRoomsOff());
     if (!on && this._panel && this._panel !== 'rooms') this._togglePanel(this._panel);
   }

@@ -11,7 +11,7 @@ export class MaestroPlayerBadge extends HTMLElement {
 
   static getStubConfig(hass) { return MaestroPlayerCard.getStubConfig(hass); }
   static getConfigForm() {
-    const L = { entity: 'Music Assistant player', power_entity: 'Receiver power (optional)', show_next: '"Next" button', show_artist: 'Artist line', show_seek: 'Progress line', theme: 'Color palette', artwork: 'Artwork background', popup: 'Player on tap: sections under the player', popup_dsp: 'DSP', popup_library: 'Library', popup_queue: 'Queue' };
+    const L = { entity: 'Music Assistant player', power_entity: 'Receiver power (optional)', show_next: '"Next" button', show_artist: 'Artist line', show_seek: 'Progress line', theme: 'Color palette', artwork: 'Artwork background', popup: 'Player on tap: sections under the player', popup_dsp: 'DSP', popup_library: 'Library', popup_queue: 'Playlist' };
     const TL = THEME_LABELS;
     return {
       schema: [

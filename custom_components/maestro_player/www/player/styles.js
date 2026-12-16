@@ -54,6 +54,12 @@ export const PLAYER_STYLE = `
 .off .dsp-inline{filter:blur(7px) saturate(.6);opacity:.5;pointer-events:none}
 .roomsoff,.roomsoff-div{position:absolute;z-index:6;display:none;margin:0}
 .roomsoff{color:rgba(var(--mmp-fg-rgb),.9)}
+.offclock{position:absolute;inset:0;z-index:5;display:none;flex-direction:column;align-items:center;justify-content:center;pointer-events:none}
+.off .offclock{display:flex}
+.panel.open~.offclock{display:none}
+.oc-time{display:flex;align-items:baseline;gap:8px;font-size:clamp(56px,20cqw,104px);line-height:1;font-weight:200;font-variant-numeric:tabular-nums}
+.oc-half{font-size:.22em;font-weight:400}
+.oc-date{margin-top:8px;font-size:clamp(14px,3.6cqw,20px);opacity:.75}
 .off .roomsoff.show,.off .roomsoff-div.show{display:grid}
 .panel.open~.roomsoff,.panel.open~.roomsoff-div{opacity:0;pointer-events:none}
 .roomsoff.playing{color:var(--mmp-on);filter:drop-shadow(0 0 5px rgba(var(--mmp-on-rgb),.7))}

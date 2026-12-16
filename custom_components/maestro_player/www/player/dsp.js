@@ -37,7 +37,7 @@ export class DspMixin {
     try {
       await this._dspAuto(enabled);
     } catch (e) {
-      if (this._isCurrent(gen)) this._eqStatus(`${this._t.error}: ${e?.message || e}`);
+      if (this._isCurrent(gen)) this._eqStatus(`${this._t.error}: ${e?.message || e}`, true);
     }
   }
 
@@ -243,7 +243,7 @@ export class DspMixin {
       this._eqStatus(this._name(this._config.entity));
       this._syncEq();
     } catch (e) {
-      if (this._isCurrent(gen)) this._eqStatus(`${t.error}: ${e?.message || e}`);
+      if (this._isCurrent(gen)) this._eqStatus(`${t.error}: ${e?.message || e}`, true);
     }
   }
 
@@ -273,7 +273,7 @@ export class DspMixin {
       this._dspSig = sig;
       this._eqStatus(this._name(this._config.entity));
     } catch (e) {
-      if (this._isCurrent(gen)) this._eqStatus(`${t.error}: ${e?.message || e}`);
+      if (this._isCurrent(gen)) this._eqStatus(`${t.error}: ${e?.message || e}`, true);
     }
   }
 

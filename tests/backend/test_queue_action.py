@@ -121,7 +121,7 @@ class QueueActionTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_missing_item_is_reported_without_changes(self):
         conn = await self.act("delete", "gone")
-        self.assertEqual(conn.error, ("music_assistant_error", "Item is no longer in the queue"))
+        self.assertEqual(conn.error, ("music_assistant_error", "Item is no longer in the playlist"))
         self.assertEqual(self.changes(), [])
 
     async def test_user_without_access_is_refused(self):
