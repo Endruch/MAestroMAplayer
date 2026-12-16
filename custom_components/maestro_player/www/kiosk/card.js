@@ -123,6 +123,8 @@ export class MaestroKioskCard extends withRooms(withMedia(MaestroPlayerCard)) {
     this._roomRows = null;
     this._vu?.stop();
     this._vu = new VuMeter([...this.shadowRoot.querySelectorAll('.needle')]);
+    this._motion?.stop();
+    this._motion = skin.motion?.(this.shadowRoot) || null;
     this._saver?.close();
     this._saver = new Saver(this, $('saver'));
     this._stage?.set(false);
@@ -175,6 +177,7 @@ export class MaestroKioskCard extends withRooms(withMedia(MaestroPlayerCard)) {
     this._place();
     this._els.card.classList.add('saving');
     this._vu.set(false);
+    this._motion?.set(false);
   }
 
   _closeSaver() {
@@ -240,8 +243,10 @@ export class MaestroKioskCard extends withRooms(withMedia(MaestroPlayerCard)) {
       this._volT = setTimeout(() => { this._volFrac = null; }, HOLD);
     };
     bindKnob(this._els.vol, { get: level, move, end });
-    $('volDown').onclick = () => end(clamp(level() - VOLUME_STEP));
-    $('volUp').onclick = () => end(clamp(level() + VOLUME_STEP));
+    for (const [id, step] of [['volDown', -VOLUME_STEP], ['volUp', VOLUME_STEP]]) {
+      const key = $(id);
+      if (key) key.onclick = () => end(clamp(level() + step));
+    }
   }
 
   _setSlider(el, f) {
@@ -292,7 +297,12 @@ export class MaestroKioskCard extends withRooms(withMedia(MaestroPlayerCard)) {
     this._paintRoomSeek();
     const pos = this._seekFrac != null ? this._seekFrac * this._duration(st.attributes) : this._active ? this._position(st) : 0;
     this._paintCounter(pos);
-    this._vu.set(!!this._active && st.state === 'playing', this._waveLevel(st, pos));
+    const playing = !!this._active && st.state === 'playing';
+    this._vu.set(playing, this._waveLevel(st, pos));
+    if (this._motion) {
+      const dur = this._active ? this._duration(st.attributes) : 0;
+      this._motion.set(playing, !this._active ? 0 : dur ? pos / dur : null);
+    }
     this._fitTitle();
   }
 
@@ -311,6 +321,7 @@ export class MaestroKioskCard extends withRooms(withMedia(MaestroPlayerCard)) {
   _sleep() {
     super._sleep();
     this._vu?.stop();
+    this._motion?.stop();
     this._saver?.pause();
     this._idle?.stop();
   }
