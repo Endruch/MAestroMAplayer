@@ -93,6 +93,32 @@ class LeaderSwitchTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.cleared(), ["uid_living"])
         self.assertEqual(conn.result, {"group": [KITCHEN, LIVING]})
 
+    async def test_idle_group_joins_the_playing_room(self):
+        self.speakers.group(LIVING, KITCHEN)
+        self.play(BEDROOM)
+        self.hass.states.data[BEDROOM].state = "playing"
+        conn = await self.regroup(LIVING, add=[BEDROOM])
+        self.assertIsNone(conn.error)
+        self.assertEqual(self.members(BEDROOM), [BEDROOM, LIVING, KITCHEN])
+        self.assertEqual(self.hass.states.get(BEDROOM).state, "playing")
+        self.assertEqual(self.hass.services.named("transfer_queue"), [])
+        self.assertNotIn("uid_bedroom", self.cleared())
+
+    async def test_idle_group_member_brings_its_group_to_the_playing_group(self):
+        self.speakers.group(LIVING, KITCHEN)
+        self.play(BEDROOM, OFFICE)
+        conn = await self.regroup(KITCHEN, add=[OFFICE])
+        self.assertIsNone(conn.error)
+        self.assertEqual(self.members(BEDROOM), [BEDROOM, OFFICE, LIVING, KITCHEN])
+        self.assertEqual(self.cleared(), ["uid_living", "uid_kitchen"])
+
+    async def test_playing_group_keeps_its_leader_when_adding_a_playing_room(self):
+        self.play(LIVING, KITCHEN)
+        self.hass.states.data[BEDROOM].state = "playing"
+        await self.regroup(LIVING, add=[BEDROOM])
+        self.assertEqual(self.members(LIVING), [LIVING, KITCHEN, BEDROOM])
+        self.assertEqual(self.cleared(), ["uid_bedroom"])
+
     async def test_playing_room_stays_leader_when_adding_idle_room(self):
         self.hass.states.data[LIVING].state = "playing"
         await self.regroup(LIVING, add=[KITCHEN])
@@ -164,6 +190,33 @@ class LeaderSwitchTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(first.error)
         self.assertIsNone(second.error)
         self.assertEqual(sorted(self.members(LIVING)), sorted([LIVING, KITCHEN, BEDROOM]))
+
+    async def test_paused_room_with_a_queue_joins_the_playing_room(self):
+        self.play(LIVING, uri="library://track/2", state="paused")
+        self.play(BEDROOM)
+        self.speakers.groups.clear()
+        self.speakers._sync()
+        self.hass.states.data[LIVING].state = "paused"
+        self.hass.states.data[BEDROOM].state = "playing"
+        await self.regroup(LIVING, add=[BEDROOM])
+        self.assertEqual(self.members(BEDROOM), [BEDROOM, LIVING])
+        self.assertEqual(self.hass.states.get(BEDROOM).state, "playing")
+        self.assertEqual(self.cleared(), ["uid_living"])
+
+    async def test_joining_switches_on_the_selected_and_the_added_room(self):
+        woken = []
+
+        async def wake(hass, entity_id):
+            woken.append(entity_id)
+
+        saved = group.wake
+        self.addCleanup(setattr, group, "wake", saved)
+        group.wake = wake
+        power = {LIVING: "switch.living", KITCHEN: "switch.kitchen", OFFICE: "switch.office"}
+        await self.regroup(LIVING, add=[KITCHEN], power=power)
+        self.assertEqual(woken, ["switch.living", "switch.kitchen"])
+        await self.regroup(LIVING, remove=[KITCHEN], power=power)
+        self.assertEqual(len(woken), 2)
 
     async def test_unauthorized_room_is_rejected_before_any_change(self):
         self.play(LIVING, KITCHEN)

@@ -78,9 +78,11 @@ async def _regroup(hass: HomeAssistant, entity_id: str, add_ids: list[str], remo
     if not add:
         return {"group": group}
     source = next((x for x in add if is_playing(hass, x)), None)
-    if len(group) == 1 and not is_playing(hass, group[0]) and source:
+    if source and not any(is_playing(hass, x) for x in group):
+        await _detach(hass, group[0])
+        joining = [*group, *add]
         group = members(hass, source) or [source]
-        add = [entity_id, *(x for x in add if x not in group)]
+        add = [x for x in joining if x not in group]
     for t in add:
         other = members(hass, t)
         if other:
@@ -112,7 +114,7 @@ async def ws_group(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None
         for t in named | {m for x in named for m in members(hass, x)}:
             check(connection, t, POLICY_CONTROL)
             resolve(hass, t)
-        wakes = [pe for t, pe in msg["power"].items() if t in msg["add"]]
+        wakes = [pe for t, pe in msg["power"].items() if msg["add"] and t in (entity_id, *msg["add"])]
         for pe in wakes:
             check(connection, pe, POLICY_CONTROL)
         for pe in wakes:
