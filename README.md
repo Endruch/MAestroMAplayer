@@ -2,7 +2,7 @@
 
 <h1 align="center">MAestro Player</h1>
 
-<p align="center"><b>Multiroom player card for Music Assistant in Home Assistant.</b></p>
+<p align="center"><b>Multiroom player cards for Music Assistant in Home Assistant: dashboard card, full-screen kiosk card and badge.</b></p>
 
 <p align="center">
   <a href="https://github.com/hacs/integration"><img src="https://img.shields.io/badge/HACS-Custom-41BDF5?style=for-the-badge&logo=homeassistantcommunitystore&logoColor=white" alt="HACS Custom"></a>
@@ -11,9 +11,15 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/Endruch/MAestroMAplayer?style=for-the-badge&color=C3B1D5" alt="License"></a>
 </p>
 
-MAestro Player is a custom Lovelace card and Home Assistant integration for controlling Music Assistant players. It provides playback controls, queue management, library browsing, search, synchronized lyrics, and multiroom grouping with per-room volume. The card exposes Music Assistant's 10-band equalizer with manual adjustment and genre-based automatic presets; automatic preset switching runs server-side and does not require an open dashboard. Amplifier or receiver power is controlled through Home Assistant entities. All communication with Music Assistant goes through the bundled integration; no tokens or direct connection are required. The card is configured in the visual editor and supports 15 color palettes with artwork-based backgrounds.
+MAestro Player is a Home Assistant integration with Lovelace cards for controlling Music Assistant players. It includes two cards and a badge:
 
-<p align="center"><img src="images/badge-popup.png" width="460" alt="MAestro Player"></p>
+- **MAestro Player**: a dashboard card with playback controls, queue management, library browsing, search, synchronized lyrics and multiroom grouping with per-room volume.
+- **MAestro Kiosk**: a full-screen player card for a dedicated dashboard or a wall-mounted tablet in kiosk mode.
+- **MAestro Player (badge)**: a compact player for the dashboard badge area that opens the full player in a popup.
+
+The cards expose Music Assistant's 10-band equalizer with manual adjustment and genre-based automatic presets; automatic preset switching runs server-side and does not require an open dashboard. Amplifier or receiver power is controlled through Home Assistant entities. All communication with Music Assistant goes through the bundled integration; no tokens or direct connection are required. The cards are configured in the visual editor and support 15 color palettes with artwork-based backgrounds.
+
+<p align="center"><img src="images/overview.webp" alt="MAestro Player card, MAestro Kiosk with Reel-to-reel and Cassette skins"></p>
 
 ## Installation
 
@@ -34,7 +40,7 @@ MAestro Player is a custom Lovelace card and Home Assistant integration for cont
 
     [![Open your Home Assistant instance and start setting up MAestro Player.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=maestro_player)
 
-5. Add the card **MAestro Player** or the badge **MAestro Player (badge)** to a dashboard.
+5. Add the card **MAestro Player**, the card **MAestro Kiosk** or the badge **MAestro Player (badge)** to a dashboard.
 
 ## Card configuration
 
@@ -75,6 +81,74 @@ appearance:
 | `appearance.artwork` | `true` | Current track artwork as the card background. `false`: plain palette background. |
 | `appearance.blur` | `30` | Artwork blur strength. Range: `0` (sharp)–`100` (color wash). |
 | `appearance.overlay` | `auto` | Artwork overlay. `auto`: opacity selected per artwork for text contrast. Number `0`–`1`: fixed opacity, `1` is solid palette color. |
+
+
+
+## Kiosk card
+
+<p align="center"><img src="images/kiosk-reel.jpg" width="49%" alt="MAestro Kiosk, Reel-to-reel skin"> <img src="images/kiosk-cassette.jpg" width="49%" alt="MAestro Kiosk, Cassette skin"></p>
+
+`custom:maestro-kiosk` is a full-screen player for a dedicated dashboard or a wall-mounted tablet running in kiosk mode. It uses the same backend and Music Assistant connection as the player card and fills the whole screen with one layout.
+
+Layout and controls:
+
+- Skins: **Cassette** (track title, artist and music source on the cassette label, turning reels during playback) and **Reel-to-reel** (turning reels, tube display with title, artist and source, reel box shelf for the library, notepad playlist).
+- Two VU meters, tape counter, seek bar with elapsed time and track length.
+- Transport row: favorite, shuffle, previous, play/pause, next, repeat.
+- Equalizer: DSP on/off, automatic preset by genre, preset selector and 10-band equalizer with preamp.
+- Multiroom panel: room list with grouping, per-room volume and per-room power. With a single player or multiroom disabled, the left side shows the track info, library or playlist instead.
+- Volume knob, mute and track info buttons.
+- Right side: two sections, each holding one or more views (track info, library, playlist) switched with tabs.
+- Power button for the amplifier or receiver.
+
+Display modes:
+
+- `panel`: the card is rendered inside the dashboard view. In a view of type **Panel (single card)** it fills the whole view.
+- `fullscreen`: the card covers the Home Assistant header and sidebar. Holding the logo for 0.8 s shows or hides the Home Assistant interface. For administrators a settings button opens the card editor.
+
+Orientation follows the screen shape by default and switches between landscape and portrait layouts when the tablet is rotated. It can also be fixed to one orientation.
+
+Screensaver: after the configured inactivity time, the card shows a black screen with a clock, date, weather and the list of playing rooms. The screensaver does not start while music is playing. When it starts, the power entity is switched off. Touching the screen returns to the player.
+
+```yaml
+type: custom:maestro-kiosk
+entity: media_player.living_room
+mode: fullscreen
+orientation: auto
+right_top: [info]
+right_bottom: [library, playlist]
+power:
+  entity: switch.amplifier
+multiroom:
+  players: [media_player.kitchen, media_player.bedroom]
+screensaver: true
+screensaver_timeout: 5
+weather: weather.home
+weather_show: [icon, temperature, condition, forecast]
+```
+
+| Option | Default | Description |
+|---|---|---|
+| `entity` | **required** | Music Assistant `media_player` entity controlled by default. |
+| `skin` | `cassette` | Visual skin. Values: `cassette`, `reel`. |
+| `mode` | `panel` | Display mode. `panel`: inside the dashboard view. `fullscreen`: covers the Home Assistant interface, toggled by holding the logo. Applies to the player and the screensaver. |
+| `orientation` | `auto` | Layout orientation. `auto`: follows the screen shape. `portrait`, `landscape`: fixed. |
+| `info` | `true` | Track info view (lyrics, artist, album and track descriptions). |
+| `right_top` | `[info]` | Views in the top right section. Values: `info`, `library`, `playlist`. Several views are switched with tabs. Each view belongs to one section. |
+| `right_bottom` | `[library, playlist]` | Views in the bottom right section. Values as `right_top`. |
+| `left` | `info` | View shown on the left side in place of the room list when only one player is available or multiroom is disabled. Values as `right_top`. |
+| `power.entity` | — | Entity controlled by the power button. Domains: `media_player`, `switch`, `input_boolean`, `light`, `fan`. While the device is off, the screensaver is shown and only power and rooms are active. |
+| `library.tabs` | as player card | Library tabs in display order. Values as `library.tabs` of the player card. |
+| `library.limit` | `50` | Items loaded per library or history tab. Range: `5`–`500`. |
+| `multiroom.enabled` | `true` | Multiroom panel. |
+| `multiroom.players` | All Music Assistant players | Players available for grouping. |
+| `multiroom.sync_volume` | `true` | Volume knob controls the whole group. `false`: main player only. |
+| `multiroom.power` | — | Power entity per room. Format: `player: power entity`. |
+| `screensaver` | `true` | Screensaver with clock, weather and playing rooms. |
+| `screensaver_timeout` | `5` | Minutes of inactivity before the screensaver starts. `0`: only when the player is switched off. |
+| `screensaver_date` | `true` | Date under the clock. Time and date format follow the Home Assistant user profile. |
+| `weather` | first `weather` entity | Weather entity for the screensaver. |
+| `weather_show` | `[icon, temperature, condition]` | Weather details. Values: `icon`, `temperature`, `condition`, `high_low`, `humidity`, `wind`, `forecast` (5 days). |
 
 ## Badge configuration
 
