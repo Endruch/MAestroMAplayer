@@ -41,23 +41,23 @@ export const MEDIA = `
 .upper[data-view="info"]:not(:has(nav)) > .pages { margin-right: calc(var(--power, 0px) * .6); }
 .big > .power { display: none; }
 
-.media[data-view="library"] { border-image: none; }
-.media[data-view="library"]::after { right: calc(var(--power, 0px) - ${u(22)}); bottom: auto; height: ${u(72)}; }
-.media[data-view="library"] .pages::before { content: ''; position: absolute; box-sizing: border-box; inset: ${u(-22)} calc(var(--power, 0px) - ${u(22)}) auto ${u(-22)}; height: ${u(72)}; border: ${u(22)} solid transparent; border-image: ${image('plate')} 48 fill / ${u(22)} stretch; }
-.media[data-view="library"] .pages::after { content: ''; position: absolute; inset: ${u(50)} ${u(-22)} auto; height: var(--gap); background: ${image('plank')} ${u(-500)} 0 / auto 100% repeat-x; }
+.media[data-view="library"]:not(.big) { border-image: none; }
+.media[data-view="library"]:not(.big)::after { right: calc(var(--power, 0px) - ${u(22)}); bottom: auto; height: ${u(72)}; }
+.media[data-view="library"]:not(.big) .pages::before { content: ''; position: absolute; box-sizing: border-box; inset: ${u(-22)} calc(var(--power, 0px) - ${u(22)}) auto ${u(-22)}; height: ${u(72)}; border: ${u(22)} solid transparent; border-image: ${image('plate')} 48 fill / ${u(22)} stretch; }
+.media[data-view="library"]:not(.big) .pages::after { content: ''; position: absolute; inset: ${u(50)} ${u(-22)} auto; height: var(--gap); background: ${image('plank')} ${u(-500)} 0 / auto 100% repeat-x; }
 .shelf { margin: ${u(38)} ${u(-16)} ${u(-16)}; }
 .libcol { height: 100%; display: flex; flex-direction: column; overflow: hidden; color: var(--cream); background: linear-gradient(#0b0402d9, #1c0c04b3), ${image('wood')} center / cover; box-shadow: inset 0 ${u(5)} ${u(10)} #000d; }
 .lbar { flex: 1; min-height: 0; display: flex; }
 .ltop { flex: 1; min-width: 0; display: flex; align-items: flex-end; justify-content: safe center; gap: ${u(GAP)}; padding: ${u(5)} ${u(3)} 0; overflow-x: auto; scrollbar-width: none; }
 .ltop::-webkit-scrollbar { display: none; }
-.lsearch { position: absolute; top: ${u(-6)}; right: calc(var(--power, 0px) - ${u(6)}); width: calc(${u(190)} - var(--power, 0px) * .9); height: ${u(40)}; display: flex; align-items: center; gap: ${u(8)}; padding: 0 ${u(14)}; border: 0 solid transparent; border-image: ${image('search')} 38 fill / ${u(18)} stretch; color: var(--ink); }
-.solo ~ .pages .lsearch { left: ${u(-6)}; width: auto; }
+.lsearch { position: absolute; top: ${u(-6)}; right: calc(var(--power, 0px) - ${u(2)}); width: calc(${u(190)} - var(--power, 0px) * .9); height: ${u(40)}; display: flex; align-items: center; gap: ${u(8)}; padding: 0 ${u(12)} 0 ${u(42)}; border: 0 solid transparent; border-image: ${image('search')} 44 44 44 150 fill / ${u(12)} ${u(12)} ${u(12)} ${u(41)} stretch; color: var(--amber); }
+.solo ~ .pages .lsearch { left: ${u(-2)}; width: auto; }
 .media:has(.opened, .searching) .solo ~ .pages .lsearch { left: ${u(56)}; }
-.lsearch svg { flex: none; width: ${u(22)}; height: ${u(22)}; fill: #6a3a18; }
-.lsearch input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: inherit; font: italic 600 ${u(17)} / 1 'Helvetica Neue', Arial, sans-serif; user-select: text; -webkit-user-select: text; }
+.lsearch > svg { display: none; }
+.lsearch input { flex: 1; min-width: 0; text-overflow: ellipsis; border: 0; outline: 0; background: none; color: inherit; font: ${u(19)} / 1.3 'MAestro Tube', Georgia, serif; text-shadow: 0 0 ${u(6)} #ff8a1ecc; user-select: text; -webkit-user-select: text; }
 .lsearch input::placeholder { color: inherit; opacity: .6; }
 .lsearch input::-webkit-search-cancel-button { display: none; }
-.lclear svg { fill: currentColor; }
+.lclear { flex: none; } .lclear svg { width: ${u(22)}; height: ${u(22)}; fill: currentColor; }
 .wtab {
   flex: none; width: calc((100% - ${u(GAP * (SHELF - 1))}) / ${SHELF}); height: 100%; display: grid; grid-template-rows: minmax(0, 1fr) auto; place-items: start center; gap: ${u(8)}; padding: ${u(34)} 0 ${u(20)}; color: var(--cream);
   font: 900 ${u(25)} / 1 'Arial Black', 'Helvetica Neue', Arial, sans-serif; letter-spacing: .02em; text-transform: uppercase;
@@ -76,7 +76,7 @@ ${Array.from({ length: BOXES }, (_, i) => `.wtab:nth-of-type(${BOXES}n + ${i + 1
 .tiles::-webkit-scrollbar { display: none; }
 .tiles .msg { flex: 1; }
 .tile { flex: none; width: var(--tile, ${u(130)}); cursor: pointer; }
-.tile .cover { width: 100%; height: auto; border-radius: ${u(4)}; box-shadow: 0 ${u(4)} ${u(10)} #000b, inset 0 0 0 1px #ffe9c444; }
+.tile .cover { position: relative; width: 100%; height: auto; border-radius: ${u(4)}; box-shadow: 0 ${u(4)} ${u(10)} #000b, inset 0 0 0 1px #ffe9c444; }
 .cover > svg { width: ${u(44)}; height: ${u(44)}; fill: currentColor; opacity: .6; }
 .tile.artist .cover { border-radius: 50%; }
 .t-name, .t-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -111,10 +111,11 @@ export const PLAYLIST = `
 .clipboard { position: relative; margin-top: ${u(14)}; padding: ${u(40)} ${u(10)} ${u(10)} ${u(36)}; border: ${u(16)} solid transparent; border-image: ${image('page')} 34 110 150 100 fill / ${u(16)} ${u(53)} ${u(72)} ${u(48)} stretch; filter: drop-shadow(0 ${u(4)} ${u(5)} #2a1408aa); }
 .clip { position: absolute; z-index: 2; left: 50%; top: ${u(-42)}; width: ${u(150)}; aspect-ratio: 220 / 135; translate: -50% 0; background: ${image('clip')} center / contain no-repeat; filter: drop-shadow(0 ${u(4)} ${u(3)} #0009); pointer-events: none; }
 .media[data-view="playlist"]:not(:has(nav)) { border-image: none; background: ${image('board')} 0 0 / ${u(350)} auto border-box; }
-.media[data-view="playlist"]:not(:has(nav))::after { background: none; filter: none; box-shadow: inset 0 0 ${u(14)} #2a1004b0; }
-.media[data-view="playlist"]:not(:has(nav)) .pages { margin: ${u(-12)} ${u(-15)}; }
-.media[data-view="playlist"]:not(:has(nav)) .clipboard { margin-top: ${u(80)}; padding: 0 ${u(22)} ${u(10)} ${u(30)}; }
-.media[data-view="playlist"]:not(:has(nav)) .clip { top: ${u(-105)}; width: ${u(160)}; }
+.media[data-view="playlist"]:not(:has(nav))::after { z-index: 0; background: none; filter: none; box-shadow: inset 0 0 ${u(14)} #2a1004b0; }
+.media[data-view="playlist"]:not(:has(nav)) .pages { position: relative; z-index: 1; margin: ${u(-12)} ${u(-15)}; }
+.media[data-view="playlist"]:not(:has(nav)) .clipboard { margin-top: ${u(18)}; padding: ${u(10)} ${u(22)} ${u(10)} ${u(30)}; }
+.upper[data-view="playlist"]:not(:has(nav)) .clipboard { margin-top: ${u(38)}; }
+.media[data-view="playlist"]:not(:has(nav)) .clip { top: ${u(-85)}; width: ${u(160)}; }
 .queue { --row: ${u(46)}; position: relative; height: 100%; color: var(--pen); font-family: 'MAestro Notebook', 'Segoe Print', cursive; }
 .qlist { position: relative; height: 100%; height: round(down, 100%, var(--row)); overflow-y: auto; scrollbar-width: none; counter-reset: row; }
 .qlist::-webkit-scrollbar { display: none; }
@@ -144,7 +145,7 @@ export const PLAYLIST = `
 
 export const INFO = `
 .spare:not(.big) { display: none; }
-.media.big { position: absolute; inset: ${u(10)}; z-index: 5; }
+.media.big { position: absolute; grid-area: auto; inset: 0; z-index: 5; }
 .deck:has(.media.big) .bed { visibility: hidden; }
 .big nav { display: none; } .media.big .i-page { visibility: visible; } .media.big .shelf, .media.big .shelf *, .media.big .clipboard, .media.big .clipboard * { visibility: hidden; }
 .i-host, .info-wrap { height: 100%; }

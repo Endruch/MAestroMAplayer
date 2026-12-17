@@ -23,6 +23,7 @@ from .info import genres
 _LOGGER = logging.getLogger(__name__)
 _DATA = f"{DOMAIN}_auto_dsp"
 _DELAY = 1.5
+_SAVE_DELAY = 1.0
 _DEFAULT = "Flat"
 _END = "(?![a-z])"
 _KEYS = ("media_content_id",)
@@ -186,6 +187,9 @@ class AutoDsp:
         self.tasks: dict[str, asyncio.Task] = {}
         self.unsub: Any = None
         self.listeners: set[Any] = set()
+        self.eq: dict[str, dict[str, Any]] = {}
+        self.edits: dict[str, dict[str, Any]] = {}
+        self.lock = asyncio.Lock()
 
     def listen(self, listener) -> Any:
         self.listeners.add(listener)
@@ -194,6 +198,56 @@ class AutoDsp:
     def _notify(self, entity_id: str) -> None:
         for listener in list(self.listeners):
             listener(entity_id)
+
+    def _remember(self, entity_id: str, eq: dict[str, Any]) -> None:
+        if self.eq.get(entity_id) != eq:
+            self.eq[entity_id] = eq
+            self._notify(entity_id)
+
+    async def read(self, entity_id: str) -> None:
+        async with self.lock:
+            mass, player_id = resolve(self.hass, entity_id)
+            config = plain(await mass.send_command("config/players/dsp/get", player_id=player_id))
+            if entity_id not in self.edits:
+                self._remember(entity_id, eq_state(config))
+
+    async def edit(self, entity_ids: list[str], eq: dict[str, Any]) -> None:
+        for entity_id in entity_ids:
+            self.edits[entity_id] = self.eq[entity_id] = eq
+        self.set(entity_ids, False)
+        await asyncio.sleep(_SAVE_DELAY)
+        async with self.lock:
+            targets = [e for e in entity_ids if self.edits.get(e) is eq]
+            if not targets:
+                return
+            try:
+                await self._write(targets, eq)
+            except Exception:
+                for entity_id in targets:
+                    if self.edits.get(entity_id) is eq:
+                        self.eq.pop(entity_id, None)
+                raise
+            finally:
+                for entity_id in targets:
+                    if self.edits.get(entity_id) is eq:
+                        del self.edits[entity_id]
+
+    async def _write(self, entity_ids: list[str], eq: dict[str, Any]) -> None:
+        resolved = [resolve(self.hass, e) for e in entity_ids]
+        mass, player_id = resolved[0]
+        current = plain(await mass.send_command("config/players/dsp/get", player_id=player_id)) or {}
+        config = normalize(with_eq(current, **eq))
+        if config == current and len(resolved) == 1:
+            return
+        results = await asyncio.gather(
+            *(m.send_command("config/players/dsp/save", player_id=pid, config=config) for m, pid in resolved),
+            return_exceptions=True,
+        )
+        if isinstance(results[0], Exception):
+            raise results[0]
+        for entity_id, result in zip(entity_ids[1:], results[1:]):
+            if isinstance(result, Exception):
+                _LOGGER.warning("Could not apply DSP to %s: %s", entity_id, result)
 
     async def load(self) -> None:
         data = await self.store.async_load() or {}
@@ -268,18 +322,20 @@ class AutoDsp:
         if entity_id not in self.players or playing_uri(self.hass, entity_id) != uri:
             return
         try:
-            current = plain(await mass.send_command("config/players/dsp/get", player_id=player_id)) or {}
-            if entity_id not in self.players:
-                return
-            if overridden(current, self.players[entity_id]):
-                self.tasks.pop(entity_id, None)
-                self.set([entity_id], False)
-                return
-            config = with_preset(current, PRESETS[preset])
-            if entity_id not in self.players:
-                return
-            if config != current:
-                await mass.send_command("config/players/dsp/save", player_id=player_id, config=config)
+            async with self.lock:
+                current = plain(await mass.send_command("config/players/dsp/get", player_id=player_id)) or {}
+                if entity_id not in self.players:
+                    return
+                if overridden(current, self.players[entity_id]):
+                    self.tasks.pop(entity_id, None)
+                    self.eq[entity_id] = eq_state(current)
+                    self.set([entity_id], False)
+                    return
+                config = with_preset(current, PRESETS[preset])
+                if config != current:
+                    self.eq.pop(entity_id, None)
+                    await mass.send_command("config/players/dsp/save", player_id=player_id, config=config)
+                self.eq[entity_id] = eq_state(config)
         except Exception as err:
             _LOGGER.warning("Could not apply the %s preset to %s: %s", preset, entity_id, err)
             return
@@ -324,7 +380,8 @@ def _auto(hass: HomeAssistant) -> AutoDsp:
 def auto_state(hass: HomeAssistant, entity_id: str) -> dict[str, Any]:
     auto: AutoDsp | None = hass.data.get(_DATA)
     players = auto.players if auto else {}
-    return {"auto": entity_id in players, "preset": players.get(entity_id) or None}
+    eq = auto.eq.get(entity_id) if auto else None
+    return {"auto": entity_id in players, "preset": players.get(entity_id) or None, **(eq or {})}
 
 
 def listen_auto(hass: HomeAssistant, listener) -> Any:
@@ -343,9 +400,9 @@ def _presets() -> list[list[Any]]:
 async def ws_dsp_get(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     async def _do():
         check(connection, msg["entity_id"], POLICY_READ)
-        mass, player_id = resolve(hass, msg["entity_id"])
-        config = plain(await mass.send_command("config/players/dsp/get", player_id=player_id))
-        return {**eq_state(config), **auto_state(hass, msg["entity_id"]), "presets": _presets()}
+        resolve(hass, msg["entity_id"])
+        await _auto(hass).read(msg["entity_id"])
+        return {**auto_state(hass, msg["entity_id"]), "presets": _presets()}
 
     await run(connection, msg, _do())
 
@@ -365,23 +422,10 @@ async def ws_dsp_save(hass: HomeAssistant, connection, msg: dict[str, Any]) -> N
         targets = group_targets(hass, msg["entity_id"])
         for t in targets:
             check(connection, t, POLICY_CONTROL)
-        resolved = [resolve(hass, t) for t in targets]
-        auto = hass.data.get(_DATA)
-        if auto and any(t in auto.players for t in targets):
-            auto.set(targets, False)
-        mass, player_id = resolved[0]
-        current = plain(await mass.send_command("config/players/dsp/get", player_id=player_id)) or {}
-        config = normalize(with_eq(current, msg["enabled"], msg["preamp"], msg["gains"]))
-        results = await asyncio.gather(
-            *(m.send_command("config/players/dsp/save", player_id=pid, config=config) for m, pid in resolved),
-            return_exceptions=True,
-        )
-        if isinstance(results[0], Exception):
-            raise results[0]
-        for t, result in zip(targets[1:], results[1:]):
-            if isinstance(result, Exception):
-                _LOGGER.warning("Could not apply DSP to %s: %s", t, result)
-        return {**eq_state(config), **auto_state(hass, msg["entity_id"])}
+            resolve(hass, t)
+        eq = {"enabled": msg["enabled"], "preamp": _clamp(msg["preamp"]), "gains": [_clamp(g) for g in msg["gains"]]}
+        await _auto(hass).edit(targets, eq)
+        return auto_state(hass, msg["entity_id"])
 
     await run(connection, msg, _do())
 

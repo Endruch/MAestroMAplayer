@@ -14,7 +14,7 @@ export const CENTER = `
 .path { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .tape { fill: none; stroke: #9c4f1e; stroke-width: 3.4; stroke-linejoin: round; filter: drop-shadow(0 1.5px 1px #2a1207aa); }
 .guide { position: absolute; width: ${((G * 2) / W) * 100}%; aspect-ratio: 1; translate: -50% -50%; background: ${image('guide')} center / contain no-repeat; filter: drop-shadow(0 ${b(3)} ${b(3)} #0009); }
-.reel { position: absolute; z-index: 2; width: ${((R * 2) / W) * 100}%; aspect-ratio: 1; translate: -50% -50%; }
+.reel { position: absolute; z-index: 2; width: ${((R * 2) / W) * 100}%; aspect-ratio: 1; translate: -50% -50%; pointer-events: none; }
 .reel::before { content: ''; position: absolute; inset: 1% -2% -5% 2%; border-radius: 50%; background: radial-gradient(closest-side, #1a0802a0 82%, #1a080200); }
 .r::before { inset: 0 -2% -4% 2%; background: radial-gradient(closest-side, #0000 88%, #1a080280 91%, #1a080200); }
 .spin { position: absolute; inset: 0; will-change: rotate; }

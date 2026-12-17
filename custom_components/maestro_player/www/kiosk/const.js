@@ -56,7 +56,7 @@ export const TEXT = {
   h_power_enabled: 'While the device is off the screensaver is shown and only power and rooms work.',
   h_multiroom_players: 'Empty = all Music Assistant players.',
   screensaver_timeout: 'Turn on after inactivity',
-  h_screensaver_timeout: 'Not while music is playing. Also switches the power entity off, like the power button. 0 = only when the player is switched off.',
+  h_screensaver_timeout: 'Not while music is playing. 0 = only when the player is switched off.',
   settings: 'Player settings',
   yamlOnly: 'This dashboard is configured in YAML',
   minutes: 'min',

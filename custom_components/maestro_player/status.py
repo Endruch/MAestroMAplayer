@@ -87,7 +87,7 @@ class StatusFeed:
     @callback
     def _on_auto(self, entity_id: str) -> None:
         if entity_id in self.tracked:
-            self._schedule()
+            self._schedule(0)
 
     def _schedule(self, delay: float = _DEBOUNCE) -> None:
         if self.closed or self.handle:

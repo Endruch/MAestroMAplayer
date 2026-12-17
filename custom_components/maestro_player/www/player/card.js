@@ -66,7 +66,6 @@ export class MaestroPlayerCard extends HTMLElement {
   }
 
   _configure() {
-    this._flushDsp();
     const config = this._raw;
     const home = config.entity;
     const saved = this._savedTarget();
@@ -88,15 +87,15 @@ export class MaestroPlayerCard extends HTMLElement {
   _resetPlayerState() {
     this._gen = (this._gen || 0) + 1;
     this._auto = false;
-    for (const k of ['_qChangeT', '_saveT', '_searchT', '_autoT']) clearTimeout(this[k]);
+    for (const k of ['_qChangeT', '_searchT', '_autoT']) clearTimeout(this[k]);
     this._queueLive(false);
     this._statusLive(false);
     Object.assign(this, {
-      _entry: null, _saveT: null, _added: new Set(), _qSig: null,
+      _entry: null, _added: new Set(), _qSig: null,
       _queue: null, _queueLen: 0, _qPos: null, _qTok: (this._qTok || 0) + 1, _searchTok: (this._searchTok || 0) + 1, _srcSel: undefined,
       _status: {}, _favUri: null, _fav: null,
       _info: null, _infoUri: null, _infoLoading: false,
-      _dspSig: null, _autoPreset: undefined, _eq: { enabled: true, preamp: 0, gains: EQ_FREQS.map(() => 0) },
+      _eq: { enabled: true, preamp: 0, gains: EQ_FREQS.map(() => 0) },
       _dynamic: false, _wave: null,
     });
   }
@@ -187,7 +186,6 @@ export class MaestroPlayerCard extends HTMLElement {
     for (const k of ['_qChangeT', '_wheelT', '_seekT', '_volT', '_pwT', '_autoT']) clearTimeout(this[k]);
     this._queueLive(false);
     this._statusLive(false);
-    this._flushDsp();
     this._closeAddMenu();
     this._infoUri = undefined;
     this._io?.disconnect();

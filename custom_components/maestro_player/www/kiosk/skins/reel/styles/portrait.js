@@ -2,17 +2,16 @@ import { image } from '../assets.js';
 import { u } from '../units.js';
 
 const RULES = `
-.kiosk > * { --u: min(100cqw / 1000, 100cqh / 1500); }
+.kiosk > * { --tile: ${u(102)}; --u: min(100cqw / 1000, 100cqh / 1500); }
 .deck {
   gap: 0;
-  grid-template: ${u(492)} ${u(160)} ${u(150)} var(--gap) minmax(0, var(--upper, 425fr)) var(--gap) minmax(0, var(--lower, 420fr)) / minmax(0, 1fr) var(--gap) ${u(380)};
+  grid-template: ${u(514)} ${u(160)} ${u(150)} var(--gap) minmax(0, var(--upper, 425fr)) var(--gap) minmax(0, var(--lower, 420fr)) / minmax(0, 1fr) var(--gap) ${u(380)};
   grid-template-areas: 'deck post eq' 'tube tube tube' 'ctrl ctrl ctrl' 'beam beam beam' 'upper stud rooms' '. stud rooms' 'lower stud rooms';
 }
 .deck:has(.right.flip) { --upper: 460fr; --lower: 385fr; }
 .deck:has(.right.even) { --upper: 1fr; --lower: 1fr; }
 .left, .center, .right { display: contents; }
 .deck-plate { grid-area: deck; } .eq-plate { grid-area: eq; }
-.eq { flex: 1; align-content: space-between; }
 .preset .pname { font-size: ${u(17)}; }
 .wtab { padding: ${u(14)} 0; font-size: ${u(17)}; } .wtab::after { display: none; }
 .tube-plate { grid-area: tube; } .controls { grid-area: ctrl; height: auto; }

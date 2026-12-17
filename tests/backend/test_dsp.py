@@ -248,6 +248,7 @@ class AutoDspTest(unittest.IsolatedAsyncioTestCase):
 class DspCommandTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         dsp._DELAY = 0.01
+        dsp._SAVE_DELAY = 0.02
         self.hass = Hass()
         self.mass = Mass()
         self.hass.add_entry(self.mass)
@@ -312,6 +313,50 @@ class DspCommandTest(unittest.IsolatedAsyncioTestCase):
         conn = await self.save()
         self.assertEqual(self.hass.data[dsp._DATA].players, {})
         self.assertFalse(conn.result["auto"])
+
+    async def test_manual_edit_is_reported_before_it_is_written(self):
+        await self.call(dsp.ws_dsp_auto, entity_id=LIVING, enabled=True)
+        pending = asyncio.create_task(self.save(gains=[-7] + [0] * 9))
+        await asyncio.sleep(0)
+        state = {"auto": False, "preset": None, "enabled": True, "preamp": 0, "gains": [-7] + [0] * 9}
+        for eid in (LIVING, KITCHEN):
+            self.assertEqual(dsp.auto_state(self.hass, eid), state)
+        self.assertEqual(self.mass.sent("config/players/dsp/save"), [])
+        conn = await self.call(dsp.ws_dsp_get, entity_id=LIVING)
+        self.assertEqual(conn.result["gains"], state["gains"])
+        self.assertEqual((await pending).result, state)
+
+    async def test_quick_edits_are_written_once(self):
+        conns = await asyncio.gather(*(self.save("media_player.office", gains=[g] + [0] * 9) for g in (1, 2, 3)))
+        sent = self.mass.sent("config/players/dsp/save")
+        self.assertEqual([kw["config"]["filters"][0]["bands"][0]["gain"] for kw in sent], [3])
+        self.assertEqual([c.result["gains"][0] for c in conns], [3, 3, 3])
+
+    async def test_manual_edit_right_after_auto_is_not_replaced_by_a_preset(self):
+        async def genres(_mass, _uri):
+            return ["Rock"]
+
+        dsp.genres = genres
+        configs = {}
+        self.mass.responses["config/players/dsp/get"] = lambda player_id: configs.get(player_id, {})
+        self.mass.responses["config/players/dsp/save"] = lambda player_id, config: configs.__setitem__(player_id, config)
+        self.hass.update("media_player.office", "playing", media_content_id="library://track/rock")
+        await self.call(dsp.ws_dsp_auto, entity_id="media_player.office", enabled=True)
+        conn = await self.save("media_player.office", gains=[-7] + [0] * 9)
+        await asyncio.sleep(0.05)
+        self.assertFalse(conn.result["auto"])
+        self.assertEqual(dsp.eq_state(configs["uid_office"])["gains"], [-7] + [0] * 9)
+        await self.call(dsp.ws_dsp_auto, entity_id="media_player.office", enabled=True)
+        await until(lambda: dsp.auto_state(self.hass, "media_player.office")["preset"] == "Rock")
+        self.assertEqual(tuple(dsp.auto_state(self.hass, "media_player.office")["gains"]), dsp.PRESETS["Rock"])
+
+    async def test_unchanged_edit_leaves_auto_without_a_write(self):
+        stored = dsp.normalize(dsp.with_eq({}, True, 0, [0] * 10))
+        self.mass.responses["config/players/dsp/get"] = stored
+        await self.call(dsp.ws_dsp_auto, entity_id="media_player.office", enabled=True)
+        conn = await self.save("media_player.office")
+        self.assertFalse(conn.result["auto"])
+        self.assertEqual(self.mass.sent("config/players/dsp/save"), [])
 
     async def test_get_reads_bands_into_gains(self):
         bands = [{"frequency": f, "gain": 2.04} for f in dsp.FREQS]

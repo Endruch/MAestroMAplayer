@@ -55,7 +55,6 @@ export class MaestroKioskCard extends withRooms(withMedia(MaestroPlayerCard)) {
   _rest() {
     if (this.preview || document.hidden || this._saver.on) return;
     this._openSaver();
-    if (this._hasPower() && this._powerOn()) this._togglePower();
   }
 
   get preview() { return !!this._preview; }

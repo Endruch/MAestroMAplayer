@@ -9,49 +9,53 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 function card({ auto = false, fail = null, delay = 0 } = {}) {
   const c = Object.create(DspMixin.prototype);
   Object.assign(c, {
-    _gen: 1, _auto: auto, calls: [], status: [], saved: 0,
-    _t: { error: 'Error' },
-    shadowRoot: { getElementById: () => null },
+    _gen: 1, _auto: auto, calls: [], status: [], _eq: { enabled: true, preamp: 0, gains: [] }, _config: {},
+    _t: { error: 'Error', applying: 'Applying' },
+    shadowRoot: { getElementById: () => null, querySelector: () => null },
     _isCurrent(g) { return g === this._gen; },
     _syncEq() {}, _renderPresetNames() {},
     _eqStatus(s) { this.status.push(s); },
-    _saveDsp() { this.saved += 1; },
+    _name() { return 'Player'; },
     async _ws(type, data) {
       this.calls.push([type, data]);
       if (delay) await tick(delay);
       if (fail) throw new Error(fail);
+      if (type === 'dsp/save') return { ...data, auto: false, preset: null };
       return { enabled: data?.enabled ?? this._auto, presets: [['Flat', [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]]] };
     },
   });
   return c;
 }
 
-test('manual EQ edit switches to Manual locally and leaves Auto off to the save', async () => {
+const GAINS = [0, 0, 0, 0, 0, -7, 0, 0, 0, 0];
+
+test('an edit is sent at once and the mode comes from the server answer', async () => {
   const c = card({ auto: true });
-  c._queueSave();
+  c._applyDsp({ auto: true, enabled: true, preamp: 0, gains: [] });
+  c._eq.gains[5] = -7;
+  const pending = c._saveDsp();
+  assert.deepEqual(c.calls, [['dsp/save', { enabled: true, preamp: 0, gains: GAINS }]]);
+  assert.equal(c._auto, true);
+  await pending;
   assert.equal(c._auto, false);
-  await tick();
-  assert.deepEqual(c.calls, []);
-  assert.ok(c._saveT);
-  c._flushDsp();
-  assert.equal(c.saved, 1);
+  assert.deepEqual(c._eq.gains, GAINS);
 });
 
-test('manual EQ edit with Auto off does not call the Auto endpoint', async () => {
+test('only the last of several edits is shown', async () => {
   const c = card();
-  c._queueSave();
-  await tick();
-  assert.deepEqual(c.calls, []);
-  c._flushDsp();
-  assert.equal(c.saved, 1);
+  c._applyDsp({ auto: false, enabled: true, preamp: 0, gains: [] });
+  c._eq = { ...c._eq, gains: c._eq.gains.map(() => 1) };
+  const first = c._saveDsp();
+  c._eq = { ...c._eq, gains: GAINS.slice() };
+  await Promise.all([first, c._saveDsp()]);
+  assert.deepEqual(c._eq.gains, GAINS);
+  assert.equal(c.status.filter((s) => s === 'Player').length, 1);
 });
 
-test('repeated edits are saved once', async () => {
-  const c = card({ auto: true });
-  c._queueSave(); c._queueSave(); c._queueSave();
-  c._flushDsp();
-  c._flushDsp();
-  assert.equal(c.saved, 1);
+test('nothing is saved before the equalizer is loaded', async () => {
+  const c = card();
+  await c._saveDsp();
+  assert.deepEqual(c.calls, []);
 });
 
 test('enabling Auto asks the server and keeps the preset list', async () => {
@@ -77,16 +81,21 @@ test('Auto answer for a previous player is ignored', async () => {
   assert.equal(c._auto, false);
 });
 
-test('a new Auto preset from the server reloads the equalizer', () => {
+test('mode and bands follow the status feed', () => {
   const c = card();
-  let loads = 0;
-  c._dspPeeked = true;
-  c._peekDsp = () => { loads += 1; };
-  c._autoChanged({ auto: true, preset: 'Rock' });
-  c._autoChanged({ auto: true, preset: 'Rock' });
-  assert.equal(loads, 1);
+  c._autoChanged({ auto: true, preset: 'Rock', enabled: true, preamp: 1, gains: GAINS });
   assert.equal(c._auto, true);
+  assert.deepEqual(c._eq, { enabled: true, preamp: 1, gains: GAINS });
   c._autoChanged({ auto: false, preset: null });
-  assert.equal(loads, 1);
   assert.equal(c._auto, false);
+  assert.deepEqual(c._eq.gains, GAINS);
+});
+
+test('the feed does not move bands under a dragged slider', () => {
+  const c = card();
+  c._applyDsp({ auto: false, enabled: true, preamp: 0, gains: GAINS });
+  c.shadowRoot.querySelector = () => ({});
+  c._autoChanged({ auto: true, preset: 'Flat', enabled: true, preamp: 0, gains: [] });
+  assert.equal(c._auto, true);
+  assert.deepEqual(c._eq.gains, GAINS);
 });
