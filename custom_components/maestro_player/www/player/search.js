@@ -41,10 +41,15 @@ export class SearchMixin {
   }
 
   _clearSearch() {
+    this._resetSearch();
+    this.shadowRoot.getElementById('libSearch')?.focus();
+  }
+
+  _resetSearch() {
     clearTimeout(this._searchT);
     this._q = '';
     const input = this.shadowRoot.getElementById('libSearch');
-    if (input) { input.value = ''; input.focus(); }
+    if (input) input.value = '';
     const clear = this.shadowRoot.getElementById('libClear');
     if (clear) clear.hidden = true;
     this._setSearching(false);

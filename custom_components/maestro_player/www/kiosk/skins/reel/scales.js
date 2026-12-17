@@ -1,6 +1,6 @@
 const INK = '#24170c';
 const FONT = "font-family='Helvetica Neue,Arial,sans-serif' font-weight='600' text-anchor='middle'";
-const LEVELS = ['−40', '−30', '−20', '−10', '−6', '−3', '0', '+3', '+6'];
+const LEVELS = Array.from({ length: 11 }, (_, i) => i * 10);
 const SWEEP = 270;
 const DOTS = 20;
 
@@ -13,7 +13,7 @@ const spot = (frac, radius) => {
 
 export const DIAL = { width: 172, height: 140, x: 86, y: 80, knob: 112, sweep: SWEEP };
 
-export const FADER = { step: 22, left: 12, right: 30, height: 24 };
+export const FADER = { step: 20, left: 12, right: 12, height: 24 };
 
 export const FADER_WIDTH = FADER.left + FADER.step * (LEVELS.length - 1) + FADER.right;
 
@@ -23,6 +23,5 @@ export const dialScale = () => uri(DIAL.width, DIAL.height, [
 ].join(''));
 
 export const faderScale = () => uri(FADER_WIDTH, FADER.height, [
-  ...LEVELS.map((label, i) => { const x = FADER.left + i * FADER.step; return `<rect x='${x - 0.7}' y='0' width='1.4' height='7'/><text x='${x}' y='20' font-size='10.5' ${FONT}>${label}</text>`; }),
-  `<text x='${FADER_WIDTH - 9}' y='20' font-size='10.5' ${FONT}>dB</text>`,
+  ...LEVELS.map((label, i) => { const x = FADER.left + i * FADER.step; return `<rect x='${x - 0.7}' y='0' width='1.4' height='7'/><text x='${x}' y='20' font-size='11' ${FONT}>${label}</text>`; }),
 ].join(''));

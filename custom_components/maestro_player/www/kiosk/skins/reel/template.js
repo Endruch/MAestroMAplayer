@@ -24,11 +24,13 @@ const tabs = (names) => {
   return `<nav>${back}${names.map((name) => `<button class="tab" data-show="${name}">${TABS[name]}</button>`).join('')}</nav>`;
 };
 
-const section = (names, cls) => `
+const POWER = `<button class="power" id="powerBtn" aria-label="${esc(TEXT.power)}"></button>`;
+
+const section = (names, cls, extra = '') => `
     <section class="plate media ${cls}" data-view="${names[0]}"${names.includes('info') ? ' id="infoBox"' : ''}>
       ${tabs(names)}
       <div class="pages">${names.map((name) => PAGES[name]).join('')}</div>${names.includes('info') ? `
-      <button class="i-close" id="infoClose" aria-label="${esc(TEXT.close)}">${svg(CLOSE_P)}</button>` : ''}
+      <button class="i-close" id="infoClose" aria-label="${esc(TEXT.close)}">${svg(CLOSE_P)}</button>` : ''}${extra}
     </section>`;
 
 const onlyInfo = (names) => String(names) === 'info';
@@ -54,7 +56,6 @@ const mech = `
         ${guide(guides[0])}${guide(guides[1])}
         <div class="head" style="left:${(head[0] / W) * 100}%;top:${(head[1] / H) * 100}%">
           <div class="logo" id="logo"><div class="counter" id="counter"><b>0</b><b>0</b><b>0</b><b>0</b></div></div>
-          <button class="lamp power" id="powerBtn" aria-label="${esc(TEXT.power)}"></button>
         </div>
         ${reel('l', reels[0])}${reel('r', reels[1])}
       </div></div>`;
@@ -111,7 +112,7 @@ export const html = (card) => {
     ${SCREWS}
     <div class="left">${left ? section([left], 'side') : rooms}${eq}</div>
     ${center}
-    <div class="right${balance(right)}">${right.map((names, i) => section(names, i ? 'lower' : 'upper')).join('')}</div>
+    <div class="right${balance(right)}">${right.map((names, i) => (i ? section(names, 'lower') : section(names, 'upper', POWER))).join('')}</div>
     ${spare(card._layout, card._kiosk.info)}
     <div id="panel" hidden></div>
   </div></div>`;

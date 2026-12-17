@@ -23,13 +23,10 @@ export const CENTER = `
 .pack { background-image: ${image('pack')}; scale: .4; }
 .l .flange { background-image: ${image('flange-l')}; }
 .r .flange { background-image: ${image('flange-r')}; opacity: .72; }
-.head { position: absolute; z-index: 1; width: ${(384 / W) * 100}%; aspect-ratio: 1645 / 625; translate: -50% -50%; display: grid; grid-template-columns: 1fr auto 1fr; align-content: start; align-items: center; padding: 5.2% 4.8% 0; background: ${image('head')} center / 100% 100% no-repeat; filter: drop-shadow(0 ${b(4)} ${b(5)} #0009); }
-.logo { grid-column: 2; touch-action: none; -webkit-touch-callout: none; }
+.head { position: absolute; z-index: 1; width: ${(384 / W) * 100}%; aspect-ratio: 1645 / 625; translate: -50% -50%; display: grid; place-content: start center; padding: 5.2% 4.8% 0; background: ${image('head')} center / 100% 100% no-repeat; filter: drop-shadow(0 ${b(4)} ${b(5)} #0009); }
+.logo { touch-action: none; -webkit-touch-callout: none; }
 .counter { flex: none; display: flex; gap: ${b(2)}; padding: ${b(6)} ${b(10)}; background: ${image('window')} center / 100% 100% no-repeat; }
 .counter b { width: ${b(20)}; padding: ${b(3)} 0; border-radius: ${b(2)}; background: linear-gradient(#000, #2a2a2a 45%, #111); color: var(--cream); font: 600 ${b(21)} / 1 ui-monospace, 'Roboto Mono', monospace; text-align: center; box-shadow: inset 0 ${b(3)} ${b(3)} #000c; }
-.lamp { grid-column: 3; justify-self: center; width: ${b(28)}; height: ${b(28)}; border-radius: 50%; background: ${image('red-off')} center / contain no-repeat; }
-.power.on { background-image: ${image('red-on')}; } .power.pending { animation: pulse 1s ease-in-out infinite; }
-.power:active { scale: .93; }
 .meters { position: relative; flex: none; display: flex; width: min(100%, ${u(560)}); aspect-ratio: 1000 / 177; padding: 1.6% 1.4%; gap: 2.8%; background: ${image('vu-off')} center / 100% 100% no-repeat; }
 .meters::before { content: ''; position: absolute; inset: 0; background: ${image('vu-on')} center / 100% 100% no-repeat; opacity: 0; transition: opacity .6s; }
 .playing .meters::before { opacity: 1; }

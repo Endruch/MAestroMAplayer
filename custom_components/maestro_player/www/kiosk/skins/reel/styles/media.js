@@ -5,6 +5,7 @@ const BOXES = 6;
 const SHELF = 7;
 const GAP = 1;
 const DARK = [1, 2, 4, 5, 6];
+const BOLTS = ['left', 'right'].flatMap((x) => ['top', 'bottom'].map((y) => `${image('screw')} ${x} ${u(4)} ${y} ${u(4)} / ${u(11)} no-repeat`)).join(', ');
 
 export const MEDIA = `
 .upper { flex: 385 1 0; } .lower { flex: 460 1 0; }
@@ -19,7 +20,8 @@ export const MEDIA = `
 .tab.on, .tab:active { border-image-source: ${image('key-down')}; color: var(--cream); }
 .tab svg { width: ${u(22)}; height: ${u(22)}; fill: currentColor; }
 .media nav .back { width: ${u(48)}; padding: 0; }
-.media nav.solo { height: ${u(40)}; }
+.media nav.solo { height: ${u(40)}; pointer-events: none; }
+.solo .back { pointer-events: auto; }
 .media[data-view="info"] .back, .media[data-view="library"]:not(:has(.opened, .searching)) .back { opacity: .4; pointer-events: none; }
 .media:not(:has(.opened, .searching)) .solo .back { display: none; }
 .pages { flex: 1; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
@@ -28,16 +30,27 @@ export const MEDIA = `
 .cover { display: grid; place-items: center; align-self: center; justify-self: center; height: 100%; max-width: 100%; aspect-ratio: 1; border-radius: ${u(8)}; background: #6b4630 center / cover no-repeat; box-shadow: 0 ${u(6)} ${u(14)} #2a140899; color: #f6e8c899; }
 .cover:not([data-pic=""]) { font-size: 0; }
 
+.upper:has(> .power:not([hidden])) { --power: ${u(92)}; }
+.upper > .power { position: absolute; z-index: 3; top: ${u(-9)}; right: ${u(2)}; width: ${u(46)}; height: ${u(46)}; margin: 0; }
+.power::before { content: ''; position: absolute; inset: 0; background: ${image('power-off')} center / contain no-repeat; filter: drop-shadow(0 ${u(2)} ${u(3)} #0009); }
+.power.on::before { background-image: ${image('power-on')}; }
+.power.pending::before { animation: pulse 1s ease-in-out infinite; } .power:active::before { scale: .93; }
+.upper[data-view="library"] > .power { top: ${u(-22)}; right: ${u(-22)}; width: ${u(72)}; height: ${u(72)}; background: ${BOLTS}, ${image('plate')} center / 100% 100% no-repeat; }
+.upper[data-view="library"] > .power::before { inset: ${u(8)}; }
+.upper[data-view="library"] > .power::after { content: ''; position: absolute; inset: 0 100% 0 auto; width: var(--gap); background: ${image('plank-v')} 0 ${u(-200)} / 100% auto repeat-y; }
+.upper[data-view="info"]:not(:has(nav)) > .pages { margin-right: calc(var(--power, 0px) * .6); }
+.big > .power { display: none; }
+
 .media[data-view="library"] { border-image: none; }
-.media[data-view="library"]::after { bottom: auto; height: ${u(72)}; }
-.media[data-view="library"] .pages::before { content: ''; position: absolute; box-sizing: border-box; inset: ${u(-22)} ${u(-22)} auto; height: ${u(72)}; border: ${u(22)} solid transparent; border-image: ${image('plate')} 48 fill / ${u(22)} stretch; }
+.media[data-view="library"]::after { right: calc(var(--power, 0px) - ${u(22)}); bottom: auto; height: ${u(72)}; }
+.media[data-view="library"] .pages::before { content: ''; position: absolute; box-sizing: border-box; inset: ${u(-22)} calc(var(--power, 0px) - ${u(22)}) auto ${u(-22)}; height: ${u(72)}; border: ${u(22)} solid transparent; border-image: ${image('plate')} 48 fill / ${u(22)} stretch; }
 .media[data-view="library"] .pages::after { content: ''; position: absolute; inset: ${u(50)} ${u(-22)} auto; height: var(--gap); background: ${image('plank')} ${u(-500)} 0 / auto 100% repeat-x; }
 .shelf { margin: ${u(38)} ${u(-16)} ${u(-16)}; }
 .libcol { height: 100%; display: flex; flex-direction: column; overflow: hidden; color: var(--cream); background: linear-gradient(#0b0402d9, #1c0c04b3), ${image('wood')} center / cover; box-shadow: inset 0 ${u(5)} ${u(10)} #000d; }
 .lbar { flex: 1; min-height: 0; display: flex; }
 .ltop { flex: 1; min-width: 0; display: flex; align-items: flex-end; justify-content: safe center; gap: ${u(GAP)}; padding: ${u(5)} ${u(3)} 0; overflow-x: auto; scrollbar-width: none; }
 .ltop::-webkit-scrollbar { display: none; }
-.lsearch { position: absolute; top: ${u(-6)}; right: ${u(-6)}; width: ${u(190)}; height: ${u(40)}; display: flex; align-items: center; gap: ${u(8)}; padding: 0 ${u(14)}; border: 0 solid transparent; border-image: ${image('search')} 38 fill / ${u(18)} stretch; color: var(--ink); }
+.lsearch { position: absolute; top: ${u(-6)}; right: calc(var(--power, 0px) - ${u(6)}); width: calc(${u(190)} - var(--power, 0px) * .9); height: ${u(40)}; display: flex; align-items: center; gap: ${u(8)}; padding: 0 ${u(14)}; border: 0 solid transparent; border-image: ${image('search')} 38 fill / ${u(18)} stretch; color: var(--ink); }
 .solo ~ .pages .lsearch { left: ${u(-6)}; width: auto; }
 .media:has(.opened, .searching) .solo ~ .pages .lsearch { left: ${u(56)}; }
 .lsearch svg { flex: none; width: ${u(22)}; height: ${u(22)}; fill: #6a3a18; }
@@ -95,9 +108,13 @@ ${Array.from({ length: BOXES }, (_, i) => `.wtab:nth-of-type(${BOXES}n + ${i + 1
 `;
 
 export const PLAYLIST = `
-.clipboard { position: relative; margin-top: ${u(14)}; padding: ${u(40)} ${u(10)} ${u(10)} ${u(36)}; border: ${u(16)} solid transparent; border-image: ${image('page')} 34 fill / ${u(16)} stretch; filter: drop-shadow(0 ${u(4)} ${u(5)} #2a1408aa); }
+.clipboard { position: relative; margin-top: ${u(14)}; padding: ${u(40)} ${u(10)} ${u(10)} ${u(36)}; border: ${u(16)} solid transparent; border-image: ${image('page')} 34 110 150 100 fill / ${u(16)} ${u(53)} ${u(72)} ${u(48)} stretch; filter: drop-shadow(0 ${u(4)} ${u(5)} #2a1408aa); }
 .clip { position: absolute; z-index: 2; left: 50%; top: ${u(-42)}; width: ${u(150)}; aspect-ratio: 220 / 135; translate: -50% 0; background: ${image('clip')} center / contain no-repeat; filter: drop-shadow(0 ${u(4)} ${u(3)} #0009); pointer-events: none; }
-.media[data-view="playlist"]:not(:has(nav)) .clipboard { margin-top: ${u(26)}; }
+.media[data-view="playlist"]:not(:has(nav)) { border-image: none; background: ${image('board')} 0 0 / ${u(350)} auto border-box; }
+.media[data-view="playlist"]:not(:has(nav))::after { background: none; filter: none; box-shadow: inset 0 0 ${u(14)} #2a1004b0; }
+.media[data-view="playlist"]:not(:has(nav)) .pages { margin: ${u(-12)} ${u(-15)}; }
+.media[data-view="playlist"]:not(:has(nav)) .clipboard { margin-top: ${u(80)}; padding: 0 ${u(22)} ${u(10)} ${u(30)}; }
+.media[data-view="playlist"]:not(:has(nav)) .clip { top: ${u(-105)}; width: ${u(160)}; }
 .queue { --row: ${u(46)}; position: relative; height: 100%; color: var(--pen); font-family: 'MAestro Notebook', 'Segoe Print', cursive; }
 .qlist { position: relative; height: 100%; height: round(down, 100%, var(--row)); overflow-y: auto; scrollbar-width: none; counter-reset: row; }
 .qlist::-webkit-scrollbar { display: none; }

@@ -34,9 +34,9 @@ export const LEFT = `
 .r-mute svg, .r-play svg, .r-next svg { width: ${u(16)}; height: ${u(16)}; fill: currentColor; }
 .r-mute:active, .r-play:active, .r-next:active, .r-mute[data-muted="true"] { background-image: ${image('round-down')}; color: var(--cream); }
 .r-mute[data-muted="true"], .m-mute.muted { color: #ff8a6a; }
-.r-vol { grid-area: 1 / 3 / 2 / 4; height: ${u(56)}; margin: 0 ${u(34)} 0 ${u(16)}; }
+.r-vol { grid-area: 1 / 3 / 2 / 4; height: ${u(56)}; margin: 0 ${u(16)}; }
 .r-vol::before { content: ''; position: absolute; top: ${u(35)}; left: -${part(FADER.left)}; right: -${part(FADER.right)}; aspect-ratio: ${FADER_WIDTH} / ${FADER.height}; background: ${faderScale()} 0 0 / 100% 100% no-repeat; }
-.r-vol .rail { top: ${u(19)}; left: ${u(-14)}; right: ${u(-28)}; height: ${u(9)}; border-radius: ${u(5)}; background: linear-gradient(#080301, #3a2110 60%, #160a04); box-shadow: 0 0 0 ${u(1)} #e9d8b8, 0 0 0 ${u(1.6)} #6b4c30, inset 0 ${u(2)} ${u(2)} #000; }
+.r-vol .rail { top: ${u(19)}; left: ${u(-14)}; right: ${u(-14)}; height: ${u(9)}; border-radius: ${u(5)}; background: linear-gradient(#080301, #3a2110 60%, #160a04); box-shadow: 0 0 0 ${u(1)} #e9d8b8, 0 0 0 ${u(1.6)} #6b4c30, inset 0 ${u(2)} ${u(2)} #000; }
 .r-vol .fill { display: none; }
 .r-vol .knob { top: ${u(19)}; width: ${u(26)}; height: ${u(38)}; background: ${image('cap-wide')} center / 100% 100% no-repeat; filter: drop-shadow(0 ${u(2)} ${u(2)} #0007); }
 .r-bars { flex: none; display: none; align-items: flex-end; gap: ${u(3)}; height: ${u(12)}; }
@@ -57,8 +57,9 @@ export const LEFT = `
 .slider.live { pointer-events: none; } .slider.live .knob { display: none; }
 
 .dsp { flex: 1; display: flex; flex-direction: column; }
-.eq { position: relative; display: flex; flex-direction: column; gap: ${u(10)}; }
-.eq-bands { --step: ${u(21)}; position: relative; flex: none; height: calc(var(--step) * 8 + ${u(80)}); display: flex; padding: 0 ${u(32)}; }
+.eq { position: relative; display: grid; grid-template-columns: 1fr 1fr; row-gap: ${u(10)}; }
+.eq::after { content: ''; grid-area: 3 / 1 / auto / -1; height: 1px; background: #5a3a2280; box-shadow: 0 1px #fff5; }
+.eq-bands { --step: ${u(21)}; position: relative; grid-area: 2 / 1 / auto / -1; height: calc(var(--step) * 8 + ${u(80)}); display: flex; padding: 0 ${u(32)}; }
 .eq-bands::before, .eq-bands::after { content: '+12\\A+9\\A+6\\A+3\\A 0\\A−3\\A−6\\A−9\\A−12'; position: absolute; top: calc(${u(50)} - var(--step) / 2); width: ${u(28)}; font-size: ${u(14)}; font-weight: 600; line-height: var(--step); white-space: pre; text-align: center; }
 .eq-bands::before { left: 0; } .eq-bands::after { right: 0; }
 .eq-bands canvas { display: none; }
@@ -70,14 +71,20 @@ export const LEFT = `
 .vs::after { content: ''; position: absolute; inset: 0 0 -1px; background: repeating-linear-gradient(var(--line) 0 1px, #0000 1px var(--step)); -webkit-mask: linear-gradient(90deg, #000 calc(50% - ${u(7)}), #0000 0 calc(50% + ${u(7)}), #000 0); mask: linear-gradient(90deg, #000 calc(50% - ${u(7)}), #0000 0 calc(50% + ${u(7)}), #000 0); }
 .vrail, .vzero, .vfill { display: none; }
 .vknob { position: absolute; z-index: 2; left: 50%; width: ${u(21)}; height: ${u(36)}; translate: -50% -50%; background: ${image('cap')} center / 100% 100% no-repeat; filter: drop-shadow(0 ${u(2)} ${u(2)} #0008); }
-.eq-bar { order: 1; flex: none; display: grid; grid-template-columns: 1fr 1fr; column-gap: ${u(24)}; row-gap: ${u(10)}; }
-#eqPower, #eqAuto { display: flex; flex-direction: column; align-items: center; gap: ${u(2)}; font-size: ${u(17)}; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
-#eqPower::before, #eqAuto::before { content: ''; width: ${u(60)}; height: ${u(80.8)}; background: ${image('toggle-down')} center / contain no-repeat; }
+.eq-bar { display: contents; }
+#eqPower, #eqAuto { grid-row: 4; justify-self: center; display: grid; grid-template: ${u(22)} ${u(74)} ${u(22)} / ${u(142)}; gap: ${u(3)}; font-size: ${u(16)}; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
+#eqPower::before, #eqAuto::before { content: ''; grid-row: 2; background: ${image('toggle-down')} center / contain no-repeat; }
 #eqPower.on::before, #eqAuto.on::before { background-image: ${image('toggle-up')}; }
+#eqPower .stack, #eqAuto .stack { display: contents; }
+#eqPower .stack > span, #eqAuto .stack > span { position: relative; grid-area: 3 / 1; visibility: visible; line-height: ${u(22)}; text-align: center; }
+#eqPower .stack > span:first-child, #eqAuto .stack > span:first-child { grid-row: 1; }
+#eqPower .stack > span::before, #eqAuto .stack > span::before { content: ''; position: absolute; inset: 0 auto 0 0; width: ${u(22)}; background: ${image('amber-off')} center / contain no-repeat; }
+#eqAuto .stack > span::before { inset: 0 0 0 auto; }
+#eqPower .stack > span.on::before, #eqAuto .stack > span.on::before { background-image: ${image('amber-on')}; filter: drop-shadow(0 0 ${u(5)} #ff9a1ecc); }
 .stack { display: inline-grid; justify-items: center; }
 .stack > span { grid-area: 1 / 1; visibility: hidden; white-space: nowrap; }
 .stack > span.on { visibility: visible; }
-.preset { grid-column: 1 / -1; min-width: 0; display: flex; align-items: center; gap: ${u(8)}; }
+.preset { grid-area: 1 / 1 / auto / -1; min-width: 0; padding: 0 ${u(14)}; display: flex; align-items: center; gap: ${u(8)}; }
 #eqReset { display: none; }
 .preset .btn { flex: none; display: grid; place-items: center; width: ${u(58)}; height: ${u(38)}; border: 0 solid transparent; border-image: ${image('key')} 30 fill / ${u(12)} stretch; }
 .preset .btn:active { border-image-source: ${image('key-down')}; color: var(--cream); }

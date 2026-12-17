@@ -59,5 +59,5 @@ button svg { display: block; }
 `;
 
 export const OFF = `
-.off .dial, .off .m-mute, .off #infoBtn, .off .keys, .off .tube-glass > *, .off .meters, .off .eq-plate .dsp, .off .media > * { opacity: .35; pointer-events: none; }
+.off .dial, .off .m-mute, .off #infoBtn, .off .keys, .off .tube-glass > *, .off .meters, .off .eq-plate .dsp, .off .media > :not(.power) { opacity: .35; pointer-events: none; }
 `;
