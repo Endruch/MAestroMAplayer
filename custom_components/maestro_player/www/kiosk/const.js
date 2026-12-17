@@ -2,7 +2,7 @@ import { readViews } from './views.js';
 
 export const TAG = 'maestro-kiosk';
 
-export const SKINS = ['cassette'];
+export const SKINS = ['cassette', 'reel'];
 
 export const ORIENTATIONS = ['auto', 'portrait', 'landscape'];
 
@@ -23,6 +23,7 @@ export const TEXT = {
   h_orientation: 'Auto follows the shape of the screen and turns with the tablet.',
   h_mode: 'Full screen covers the Home Assistant menus, hold the logo to show or hide them. Applies to the player and the screensaver.',
   cassette: 'Cassette',
+  reel: 'Reel-to-reel',
   auto: 'Auto',
   portrait: 'Portrait',
   landscape: 'Landscape',

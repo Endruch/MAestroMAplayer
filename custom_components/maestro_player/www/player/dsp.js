@@ -32,6 +32,7 @@ export class DspMixin {
 
   async _setAuto(enabled) {
     const gen = this._gen;
+    this._flushDsp();
     this._auto = enabled;
     this._syncEq();
     try {

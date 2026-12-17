@@ -1,5 +1,12 @@
+import { IdleTimer } from './idle.js';
+
+const LIBRARY_IDLE = 120000;
+
 export const withMedia = (Base) => class extends Base {
   _bindMedia($) {
+    const panel = this._libPanel();
+    this._libIdle?.stop();
+    this._libIdle = new IdleTimer(() => this._showShelf(), panel.closest('.media') || panel);
     this.shadowRoot.querySelectorAll('.media').forEach((media) => {
       const tabs = [...media.querySelectorAll('[data-show]')];
       const show = (name) => {
@@ -27,8 +34,26 @@ export const withMedia = (Base) => class extends Base {
       label.textContent = tab.textContent;
       tab.replaceChildren(label);
       tab.title = label.textContent;
-      tab.addEventListener('click', () => panel.classList.add('opened'));
+      tab.addEventListener('click', () => {
+        panel.classList.add('opened');
+        this._libIdle.start(LIBRARY_IDLE);
+      });
     });
+  }
+
+  _setSearching(on) {
+    super._setSearching(on);
+    if (on) this._libIdle.start(LIBRARY_IDLE);
+  }
+
+  _showShelf() {
+    this._libIdle.stop();
+    this._closeAddMenu();
+    this._resetSearch();
+    this.shadowRoot.getElementById('libSearch')?.blur();
+    for (const trail of [this._browseStack, this._browseNames].flatMap((tabs) => Object.values(tabs || {}))) trail.length = 1;
+    this._crumb(null);
+    this._libPanel().classList.remove('opened');
   }
 
   _crumb(label, back) {
