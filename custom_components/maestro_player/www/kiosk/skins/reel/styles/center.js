@@ -1,5 +1,5 @@
 import { image } from '../assets.js';
-import { u } from '../units.js';
+import { u } from '../../shared/units.js';
 import { GEOMETRY } from '../reels.js';
 import { DIAL, dialScale } from '../scales.js';
 
@@ -48,10 +48,7 @@ export const CENTER = `
 .artist { flex: 0 1 auto; min-width: 0; font: ${u(22)} / 1.25 'MAestro Tube', Georgia, serif; }
 .srcname { flex: 0 1 auto; min-width: 0; max-width: 40%; padding: 0 ${u(8)}; border: 1px solid #ffb64888; border-radius: ${u(10)}; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: ${u(13)}; opacity: .85; }
 .seek { display: grid; grid-template: ${u(26)} / minmax(0, 1fr) ${u(124)}; align-items: center; gap: ${u(14)}; }
-.seek > .viz, .seek > .slider { grid-area: 1 / 1; }
 .viz { position: relative; height: 100%; cursor: pointer; touch-action: pan-y; }
-.viz canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-.seek:not(.wave) .viz, .seek.wave .slider { visibility: hidden; pointer-events: none; }
 .seek .slider { height: ${u(26)}; }
 .seek .rail { height: ${u(10)}; container-type: inline-size; background: ${image('track')} center / 100% 100% no-repeat; }
 .seek .fill { overflow: hidden; }
@@ -59,7 +56,6 @@ export const CENTER = `
 .seek .knob { width: ${u(24)}; height: ${u(24)}; background: ${image('thumb')} center / contain no-repeat; filter: drop-shadow(0 0 ${u(5)} #ff8a1e); }
 .times { display: flex; justify-content: flex-end; gap: ${u(6)}; font: ${u(20)} / 1 'MAestro Tube', Georgia, serif; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .times i { font-style: normal; opacity: .7; }
-.fav { display: none !important; }
 
 .controls { flex: none; height: ${u(150)}; display: flex; align-items: center; justify-content: space-between; gap: ${u(12)}; }
 .keys { flex: none; display: flex; align-items: center; gap: ${u(5)}; }
@@ -74,7 +70,6 @@ export const CENTER = `
 .playing .play { background-image: ${image('pause-down')}; }
 .prev svg, .next svg, .play svg { display: none; }
 .keys [hidden] { display: grid !important; opacity: .45; pointer-events: none; }
-.radio #shuffleBtn, .radio #repeatBtn, .radio #prevBtn, .noskip #nextBtn { opacity: .45; pointer-events: none; }
 .dial { flex: none; display: grid; grid-template: 100% / auto ${u(DIAL.width)}; align-items: center; gap: ${u(6)}; height: ${u(DIAL.height)}; padding-left: ${u(16)}; border-left: 1px solid #4a2e1a; --level: 0; }
 .dial-label { width: min-content; font-size: ${u(17)}; font-weight: 700; letter-spacing: .02em; line-height: 1.2; text-align: left; text-transform: uppercase; }
 .scale { grid-area: 1 / 2; height: 100%; background: ${dialScale()} center / 100% 100% no-repeat; }

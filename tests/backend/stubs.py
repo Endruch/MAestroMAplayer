@@ -127,6 +127,7 @@ class EventType:
     MEDIA_ITEM_UPDATED = "media_item_updated"
     MEDIA_ITEM_DELETED = "media_item_deleted"
     FAVORITE_UPDATED = "favorite_updated"
+    PROVIDERS_UPDATED = "providers_updated"
 
 
 def install():

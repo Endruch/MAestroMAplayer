@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import random
+import time
 from typing import Any
 
 import voluptuous as vol
@@ -12,10 +13,12 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 
-from .helpers import check, get_queue, members, playing_entity, run, service, target, val
+from .const import DOMAIN
+from .helpers import check, get_queue, group_targets, members, playing_entity, run, service, target, val
 
 DYNAMIC = "Shuffle and repeat are not available in radio mode"
 _REPEAT = ("off", "all", "one")
+_LEVEL_TTL = 3.0
 
 
 def _lead(hass: HomeAssistant, connection, entity_id: str) -> str:
@@ -37,6 +40,28 @@ def _level(value: Any) -> float | None:
         return float(value)
     except (TypeError, ValueError):
         return None
+
+
+def _volume_targets(hass: HomeAssistant, entity_id: str, level: float, sync_group: bool) -> dict[str, float]:
+    sent = hass.data.setdefault(f"{DOMAIN}_levels", {})
+    now = time.monotonic()
+
+    def current(target_id: str) -> float | None:
+        raw, at = sent.get(target_id, (None, 0.0))
+        if raw is not None and now - at < _LEVEL_TTL:
+            return raw
+        state = hass.states.get(target_id)
+        return _level(state.attributes.get("volume_level")) if state else None
+
+    delta = level - (current(entity_id) or 0)
+    targets = {entity_id: level}
+    if sync_group:
+        for member in members(hass, entity_id):
+            own = current(member)
+            if member != entity_id and own is not None:
+                targets[member] = own + delta
+    sent.update({target_id: (raw, now) for target_id, raw in targets.items()})
+    return targets
 
 
 @websocket_api.websocket_command(
@@ -129,18 +154,21 @@ async def ws_volume(hass: HomeAssistant, connection, msg: dict[str, Any]) -> Non
     async def _do():
         entity_id = msg["entity_id"]
         check(connection, entity_id, POLICY_CONTROL)
-        level = round(msg["volume_level"], 2)
-        delta = level - (_level(_attrs(hass, entity_id).get("volume_level")) or 0)
-        calls = [service(hass, "volume_set", entity_id, volume_level=level)]
+        _attrs(hass, entity_id)
         if msg["sync_group"]:
             for member in members(hass, entity_id):
-                state = hass.states.get(member)
-                current = _level(state.attributes.get("volume_level")) if state else None
-                if member == entity_id or current is None:
-                    continue
                 check(connection, member, POLICY_CONTROL)
-                calls.append(service(hass, "volume_set", member, volume_level=round(min(1.0, max(0.0, current + delta)), 2)))
-        await asyncio.gather(*calls)
+        level = round(msg["volume_level"], 2)
+        targets = _volume_targets(hass, entity_id, level, msg["sync_group"])
+        try:
+            await asyncio.gather(*(
+                service(hass, "volume_set", target_id, volume_level=round(min(1.0, max(0.0, raw)), 2))
+                for target_id, raw in targets.items()
+            ))
+        except Exception:
+            for target_id in targets:
+                hass.data[f"{DOMAIN}_levels"].pop(target_id, None)
+            raise
         return {"volume_level": level}
 
     await run(connection, msg, _do())
@@ -150,7 +178,6 @@ async def ws_volume(hass: HomeAssistant, connection, msg: dict[str, Any]) -> Non
     {
         vol.Required("type"): "maestro_player/player/mute",
         vol.Required("entity_id"): cv.entity_id,
-        vol.Optional("mute"): bool,
         vol.Optional("group", default=True): bool,
     }
 )
@@ -158,13 +185,12 @@ async def ws_volume(hass: HomeAssistant, connection, msg: dict[str, Any]) -> Non
 async def ws_mute(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     async def _do():
         entity_id = msg["entity_id"]
-        ids = [entity_id, *(m for m in members(hass, entity_id) if m != entity_id)] if msg["group"] else [entity_id]
-        ids = [i for i in ids if hass.states.get(i)]
+        ids = [i for i in (group_targets(hass, entity_id) if msg["group"] else [entity_id]) if hass.states.get(i)]
         if not ids:
             raise HomeAssistantError(f"{entity_id} not found")
         for i in ids:
             check(connection, i, POLICY_CONTROL)
-        mute = msg["mute"] if "mute" in msg else not all(hass.states.get(i).attributes.get("is_volume_muted") for i in ids)
+        mute = not all(hass.states.get(i).attributes.get("is_volume_muted") for i in ids)
         await asyncio.gather(*(service(hass, "volume_mute", i, is_volume_muted=mute) for i in ids))
         return {"mute": mute}
 

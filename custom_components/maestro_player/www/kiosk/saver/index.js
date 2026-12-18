@@ -1,18 +1,10 @@
 import { MinuteTimer, clockText } from '../../core/clock.js';
+import { loadFonts } from '../../core/fonts.js';
 import { WeatherView, weatherEntity } from './weather.js';
 
 export { SAVER_STYLE } from './style.js';
 
 const PARTS = ['clock', 'period', 'date', 'weather', 'rooms'];
-
-let font = null;
-
-const loadFont = () => {
-  if (font) return;
-  font = new FontFace('MAestro Clock', `url("${new URL('./clock.ttf', import.meta.url).href}")`, { display: 'swap' });
-  document.fonts.add(font);
-  font.load().catch(() => {});
-};
 
 export const saverHtml = `
   <div class="saver" id="saver"><div class="sv-grid">
@@ -33,7 +25,7 @@ const line = (name, text) => {
 
 export class Saver {
   constructor(card, root) {
-    loadFont();
+    loadFonts({ 'MAestro Clock': new URL('./clock.ttf', import.meta.url).href });
     this._card = card;
     this._root = root;
     this._e = Object.fromEntries(PARTS.map((name) => [name, root.querySelector(`.sv-${name}`)]));

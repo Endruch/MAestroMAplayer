@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 from typing import Any
 
@@ -8,6 +9,8 @@ from .helpers import attempt, get_queue, image, links, val
 
 _TTL = 120
 _SIZE = 256
+_TIME = re.compile(r"\[(\d+):(\d+(?:\.\d+)?)\]")
+_TAG = re.compile(r"\[[^\]]*\]")
 _items: dict[tuple[int, str], tuple[float, dict[str, Any]]] = {}
 _pending: dict[tuple[int, str], asyncio.Future] = {}
 
@@ -44,6 +47,14 @@ async def lookup(mass: Any, uri: str | None) -> dict[str, Any]:
         raise
     finally:
         _pending.pop(key, None)
+
+
+def synced_lyrics(lrc: Any) -> list[list[Any]]:
+    rows = []
+    for line in lrc.splitlines() if isinstance(lrc, str) else ():
+        text = _TAG.sub("", line).strip()
+        rows += [[int(m) * 60 + float(s), text] for m, s in _TIME.findall(line)]
+    return sorted(rows, key=lambda row: row[0])
 
 
 def _ref_uri(ref: Any) -> str | None:
@@ -86,12 +97,9 @@ async def media_info(mass: Any, uri: str | None) -> dict[str, Any]:
 
     lyrics, artist, album = await asyncio.gather(_lyrics(), lookup(mass, artist_uri), lookup(mass, album_uri))
     if is_track:
-        if isinstance(lyrics, (list, tuple)):
-            info["lyrics"], info["lrc_lyrics"] = (list(lyrics) + [None, None])[:2]
-        elif isinstance(lyrics, str):
-            info["lyrics"] = lyrics
-        info["lyrics"] = info.get("lyrics") or meta.get("lyrics")
-        info["lrc_lyrics"] = info.get("lrc_lyrics") or meta.get("lrc_lyrics")
+        text, lrc = (*lyrics, None, None)[:2] if isinstance(lyrics, (list, tuple)) else (lyrics if isinstance(lyrics, str) else None, None)
+        info["lyrics"] = text or meta.get("lyrics")
+        info["synced"] = synced_lyrics(lrc or meta.get("lrc_lyrics"))
     if artist_uri:
         am = artist.get("metadata") or {}
         info["artist"] = artist.get("name") or artists[0].get("name")

@@ -1,6 +1,6 @@
 import { P, svg, clamp, esc } from '../core/maestro-core.js';
-import { hasMedia } from './const.js';
-import { playerWS, setPower, togglePlayback } from './ma.js';
+import { HOLD, hasMedia } from './const.js';
+import { playerWS, setPower } from './ma.js';
 
 export class RoomsMixin {
   _maCandidates() {
@@ -29,31 +29,16 @@ export class RoomsMixin {
     return players.some((id) => id !== main && this._state(id)?.state === 'playing');
   }
 
-  _unlink() {
-    const main = this._config.entity;
-    const g = this._group(main);
-    if (!g.length) return null;
-    return this._regroup({ remove: g[0] === main ? g.filter((x) => x !== main) : [main] });
-  }
-
-  _detachMain() {
-    if (!this._group(this._config.entity).length) return null;
-    return this._regroup({ remove: [this._config.entity] });
-  }
-
   async _toggleLink(id, row) {
-    const main = this._config.entity;
-    if (id === main) { this._detachMain(); return; }
-    if (this._group(main).includes(id)) { this._regroup({ remove: [id] }); return; }
-    const power = Object.fromEntries([main, id].map((room) => [room, this._powerFor(room)]).filter(([, entity]) => entity));
+    const power = Object.fromEntries([this._config.entity, id].map((room) => [room, this._powerFor(room)]).filter(([, entity]) => entity));
     row.classList.add('waking');
-    await this._regroup({ add: [id], power });
+    await this._command('group', { room: id, power });
     row.classList.remove('waking');
   }
 
   _toggleRoomPower(id) {
     const power = this._powerFor(id);
-    if (power) setPower(this._hass, id, power, !this._entityOn(power)).catch((e) => this._notify(String(e?.message || e)));
+    if (power) setPower(this._hass, id, power, !this._entityOn(power)).catch((e) => this._failed(e));
   }
 
   _roomOwnMedia(id) {
@@ -88,6 +73,7 @@ export class RoomsMixin {
           </div>`}
         </div>`).join('') : `<div class="msg">${t.noPlayers}</div>`}</div></div>`;
     this._bindClose();
+    this._roomRows = new Map();
     this._els.panel.querySelectorAll('.room').forEach((row) => {
       const id = row.dataset.id;
       const pick = row.querySelector('.room-name.pick');
@@ -95,95 +81,101 @@ export class RoomsMixin {
         pick.onclick = () => this._selectPlayer(id);
         pick.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this._selectPlayer(id); } };
       }
-      const link = row.querySelector('.link');
-      link.onclick = () => this._toggleLink(id, row);
-      const fail = (e) => this._notify(String(e?.message || e));
-      const ws = (type, data) => playerWS(this._hass, id, type, data).catch(fail);
-      row.querySelector('.mute').onclick = () => ws('mute', { group: false });
-      row.querySelector('.rpower').onclick = () => this._toggleRoomPower(id);
-      const sl = row.querySelector('.slider.vol');
-      const pct = row.querySelector('.pct');
-      this._drag(sl, (f) => {
-        this._roomDrag[id] = true; this._setSlider(sl, f); pct.textContent = `${Math.round(f * 100)}%`;
-      }, (f) => {
-        ws('volume', { volume_level: f });
-        setTimeout(() => { delete this._roomDrag[id]; }, 1500);
-      });
-      const now = row.querySelector('.rnow');
-      if (now) {
-        now.querySelector('.rplay').onclick = () => togglePlayback(this._hass, id).catch(fail);
-        now.querySelector('.rnext').onclick = () => ws('next');
-        const seek = now.querySelector('.rseek');
-        this._drag(seek, (f) => { this._roomSeek = { id, f }; this._setSlider(seek, f); }, (f) => {
-          const dur = +this._state(id)?.attributes.media_duration || 0;
-          if (dur) ws('seek', { position: f * dur });
-          setTimeout(() => { this._roomSeek = null; }, 1500);
-        });
-      }
+      const $ = (name) => row.querySelector(`.${name}`);
+      this._roomRows.set(id, this._bindRoomControls(id, {
+        row, link: $('link'), mute: $('mute'), vol: $('slider.vol'), pct: $('pct'), power: $('rpower'),
+        now: $('rnow'), play: $('rplay'), next: $('rnext'), title: $('rt'), seek: $('rseek'),
+      }));
     });
     this._updateRooms();
   }
 
-  _updateRooms() {
-    const main = this._config.entity;
-    const group = this._state()?.attributes.group_members || [];
-    const mainGrouped = this._group(main).length > 0;
-    this._els.panel.querySelectorAll('.room').forEach((row) => {
-      const id = row.dataset.id;
-      const st = this._state(id);
-      if (!st) return;
-      const a = st.attributes;
-      row.classList.toggle('active', st.state === 'playing');
-      row.title = this._hass.formatEntityState ? this._hass.formatEntityState(st) : st.state;
-      const link = row.querySelector('.link');
-      if (id === main) {
-
-        const html = mainGrouped ? svg(P.link) : svg(P.star);
-        if (link.dataset.v !== html) { link.dataset.v = html; link.innerHTML = html; }
-        link.classList.toggle('on', mainGrouped);
-        link.classList.toggle('mainmark', !mainGrouped);
-      } else link.classList.toggle('on', group.includes(id));
-      const mute = row.querySelector('.mute');
-      const html = a.is_volume_muted ? svg(P.mute) : svg(P.volume);
-      if (mute.dataset.v !== html) { mute.dataset.v = html; mute.innerHTML = html; }
-      mute.classList.toggle('muted', !!a.is_volume_muted);
-      const pe = this._powerFor(id);
-      const pb = row.querySelector('.rpower');
-      pb.hidden = !pe;
-      const pOn = pe ? this._entityOn(pe) : true;
-      pb.classList.toggle('on', pOn);
-      pb.title = pe ? this._name(pe) : '';
-      row.classList.toggle('poweroff', !pOn);
-      if (!this._roomDrag[id]) {
-        const v = clamp(+a.volume_level || 0);
-        this._setSlider(row.querySelector('.slider.vol'), v);
-        row.querySelector('.pct').textContent = `${Math.round(v * 100)}%`;
-      }
-      const now = row.querySelector('.rnow');
-      if (now) {
-        const active = this._roomOwnMedia(id);
-        now.hidden = !active;
-        if (active) {
-          const play = st.state === 'playing' ? svg(P.pause) : svg(P.play);
-          const pb = now.querySelector('.rplay');
-          if (pb.dataset.v !== play) { pb.dataset.v = play; pb.innerHTML = play; }
-          now.querySelector('.rt').textContent = [a.media_title, a.media_artist].filter(Boolean).join(' — ');
-        }
-      }
+  _bindRoomControls(id, refs) {
+    const { row, link, mute, vol, power, play, next, seek } = refs;
+    const ws = (type, data) => playerWS(this._hass, id, type, data).catch((e) => this._failed(e));
+    let volT, seekT;
+    link.onclick = () => this._toggleLink(id, row);
+    power.onclick = () => this._toggleRoomPower(id);
+    mute.onclick = () => ws('mute', { group: false });
+    this._drag(vol, (f) => {
+      clearTimeout(volT);
+      this._roomDrag[id] = true;
+      this._setRoomVolume(refs, f);
+    }, (f) => {
+      ws('volume', { volume_level: f });
+      volT = setTimeout(() => { delete this._roomDrag[id]; }, HOLD);
     });
-    this._roomsProgress();
+    if (!seek) return refs;
+    play.onclick = () => ws('resume');
+    next.onclick = () => ws('next');
+    this._drag(seek, (f) => {
+      clearTimeout(seekT);
+      this._roomSeek = { id, f };
+      this._setSlider(seek, f);
+    }, (f) => {
+      const dur = this._duration(this._state(id)?.attributes || {});
+      if (dur) ws('seek', { position: f * dur });
+      seekT = setTimeout(() => { this._roomSeek = null; }, HOLD);
+    });
+    return refs;
   }
 
-  _roomsProgress() {
-    this._els.panel.querySelectorAll('.room .rnow:not([hidden])').forEach((now) => {
-      const id = now.parentElement.dataset.id;
+  _setRoomVolume({ vol, pct }, f) {
+    this._setSlider(vol, f);
+    this._text(pct, `${Math.round(f * 100)}%`);
+  }
+
+  _syncRoomVolume(id, refs) {
+    if (!this._roomDrag[id]) this._setRoomVolume(refs, clamp(+this._state(id).attributes.volume_level || 0));
+  }
+
+  _syncRoomSeeks() {
+    let live = false;
+    this._roomRows?.forEach(({ now, seek }, id) => {
       const st = this._state(id);
-      if (!st) return;
-      const seek = now.querySelector('.rseek');
+      if (!st || !now || now.hidden) return;
       const dur = this._duration(st.attributes);
       seek.classList.toggle('live', !dur);
-      if (this._roomSeek?.id === id) return;
-      this._setSlider(seek, dur ? clamp(this._position(st) / dur) : 1);
+      if (dur && st.state === 'playing') live = true;
+      if (this._roomSeek?.id !== id) this._setSlider(seek, dur ? clamp(this._position(st) / dur) : 1);
     });
+    return live;
+  }
+
+  _roomTitle(a) { return [a.media_title, a.media_artist].filter(Boolean).join(' — '); }
+
+  _updateRooms() {
+    const main = this._config.entity;
+    const group = this._group(main);
+    const icon = (el, path) => { if (el.dataset.v !== path) { el.dataset.v = path; el.innerHTML = svg(path); } };
+    this._roomRows.forEach((refs, id) => {
+      const st = this._state(id);
+      if (!st) return;
+      const { row, link, mute, power, now, play, title } = refs;
+      const a = st.attributes;
+      const linked = group.includes(id);
+      row.classList.toggle('active', st.state === 'playing');
+      row.title = this._hass.formatEntityState ? this._hass.formatEntityState(st) : st.state;
+      link.classList.toggle('on', linked);
+      if (id === main) {
+        icon(link, linked ? P.link : P.star);
+        link.classList.toggle('mainmark', !linked);
+      }
+      icon(mute, a.is_volume_muted ? P.mute : P.volume);
+      mute.classList.toggle('muted', !!a.is_volume_muted);
+      const switched = this._powerFor(id);
+      const on = !switched || this._entityOn(switched);
+      power.hidden = !switched;
+      power.classList.toggle('on', on);
+      power.title = switched ? this._name(switched) : '';
+      row.classList.toggle('poweroff', !on);
+      this._syncRoomVolume(id, refs);
+      if (!now) return;
+      now.hidden = !this._roomOwnMedia(id);
+      if (now.hidden) return;
+      icon(play, st.state === 'playing' ? P.pause : P.play);
+      this._text(title, this._roomTitle(a));
+    });
+    this._syncRoomSeeks();
   }
 }

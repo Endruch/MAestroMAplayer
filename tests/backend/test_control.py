@@ -17,10 +17,10 @@ AMP = "switch.amp"
 class Base(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.clock = Clock()
-        saved = (group.asyncio, helpers.asyncio, helpers.time)
-        self.addCleanup(lambda: (setattr(group, "asyncio", saved[0]), setattr(helpers, "asyncio", saved[1]), setattr(helpers, "time", saved[2])))
+        saved = (group.asyncio, helpers.asyncio, helpers.time, control.time)
+        self.addCleanup(lambda: (setattr(group, "asyncio", saved[0]), setattr(helpers, "asyncio", saved[1]), setattr(helpers, "time", saved[2]), setattr(control, "time", saved[3])))
         group.asyncio = helpers.asyncio = SimpleNamespace(sleep=self.clock.sleep, Lock=asyncio.Lock)
-        helpers.time = self.clock
+        helpers.time = control.time = self.clock
         self.hass = Hass()
         self.mass = Mass()
         self.hass.add_entry(self.mass)
@@ -91,6 +91,30 @@ class VolumeTest(Base):
         levels = {c["entity_id"]: c["volume_level"] for c in self.calls("volume_set")}
         self.assertEqual(levels, {LIVING: 0.7, KITCHEN: 1.0, BEDROOM: 0.4})
 
+    async def test_fast_group_drag_keeps_the_distance_between_rooms(self):
+        self.speakers.group(LIVING, KITCHEN, BEDROOM)
+        self.set_attrs(LIVING, volume_level=0.3)
+        self.set_attrs(BEDROOM, volume_level=0.9)
+        for level in (0.35, 0.4, 0.5, 0.45):
+            await self.call(control.ws_volume, volume_level=level, sync_group=True)
+        last = {c["entity_id"]: c["volume_level"] for c in self.calls("volume_set")}
+        self.assertEqual(last, {LIVING: 0.45, KITCHEN: 0.65, BEDROOM: 1.0})
+
+    async def test_group_volume_uses_reported_levels_after_a_pause(self):
+        self.speakers.group(LIVING, KITCHEN)
+        await self.call(control.ws_volume, volume_level=0.6, sync_group=True)
+        self.set_attrs(LIVING, volume_level=0.6)
+        self.set_attrs(KITCHEN, volume_level=0.2)
+        self.clock.now += control._LEVEL_TTL + 1
+        await self.call(control.ws_volume, volume_level=0.7, sync_group=True)
+        self.assertEqual(self.calls("volume_set")[-1], {"entity_id": KITCHEN, "volume_level": 0.3})
+
+    async def test_refused_member_stops_the_whole_group(self):
+        self.speakers.group(LIVING, KITCHEN)
+        conn = await self.call(control.ws_volume, conn=Connection({LIVING}), volume_level=0.7, sync_group=True)
+        self.assertEqual(conn.error[0], "unauthorized")
+        self.assertEqual(self.calls("volume_set"), [])
+
     async def test_volume_without_sync_touches_one_room(self):
         self.speakers.group(LIVING, KITCHEN)
         await self.call(control.ws_volume, volume_level=0.333, sync_group=False)
@@ -150,7 +174,7 @@ class PowerTest(Base):
         self.assertEqual(self.hass.services.calls[-1][1:], ("turn_off", {"entity_id": AMP}))
 
     async def test_room_power_is_woken_before_grouping(self):
-        conn = await self.call(group.ws_group, add=[KITCHEN], remove=[], power={KITCHEN: AMP})
+        conn = await self.call(group.ws_group, room=KITCHEN, power={KITCHEN: AMP})
         self.assertIsNone(conn.error)
         self.assertEqual(self.hass.services.calls[0][1], "turn_on")
         self.assertEqual(helpers.members(self.hass, LIVING), [LIVING, KITCHEN])

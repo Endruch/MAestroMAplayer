@@ -37,7 +37,7 @@ export const TEXT = {
   favorites: 'Favorites', recent: 'Recent', frequent: 'Most played',
   playlist: 'Playlists', album: 'Albums', track: 'Tracks', artist: 'Artists', radio: 'Radio', podcast: 'Podcasts', audiobook: 'Audiobooks',
   loading: 'Loading…', empty: 'Nothing here yet', error: 'Could not load', back: 'Back', close: 'Close', search: 'Search', clear: 'Clear', searching: 'Searching…', noResults: 'Nothing found', addQueue: 'Add to playlist', added: 'Added', playNext: 'Play next', addEnd: 'Add to end of playlist', addFolder: 'Add whole folder', playNow: 'Play now', all: 'All', library: 'Library', queue: 'Playlist', queueEmpty: 'The playlist is empty', drag: 'Drag to reorder', remove: 'Remove from playlist', 
-  one: { artist: 'Artist', album: 'Album', playlist: 'Playlist', radio: 'Radio', podcast: 'Podcast', audiobook: 'Audiobook' }, folder: 'Folder', playFolder: 'Play folder',
+  one: { artist: 'Artist', album: 'Album', playlist: 'Playlist', radio: 'Radio', podcast: 'Podcast', audiobook: 'Audiobook' }, folder: 'Folder',
   noPlayers: 'No Music Assistant players found', auto: 'Auto', manual: 'Manual', autoHint: 'Auto picks the equalizer preset from the genre of each track. Moving a slider or changing the equalizer elsewhere switches to Manual', playHere: 'Control this room from the card', notFound: 'Entity not found',
   noMa: 'Music Assistant is not installed', noMaHint: 'This card needs the Music Assistant integration',
   reset: 'Reset', custom: 'Custom', on: 'ON', off: 'OFF',
@@ -72,10 +72,21 @@ export const BACK_P = 'M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v
 
 export const PROV = 'prov:';
 
-export const hasMedia = (st) => !!(st && ['playing', 'paused', 'buffering', 'idle', 'on'].includes(st.state)
+export const HOLD = 1500;
+
+export const ACTIVE = ['playing', 'paused', 'buffering', 'idle', 'on'];
+
+export const hasMedia = (st) => !!(st && ACTIVE.includes(st.state)
   && (st.attributes.media_title || st.attributes.media_content_id));
 
-export const bgStyle = (u) => (u ? `style="background-image:url(${esc(JSON.stringify(String(u)))})"` : '');
+export const cssUrl = (u) => (u ? `url(${JSON.stringify(String(u))})` : '');
+
+export const bgStyle = (u) => (u ? `style="background-image:${esc(cssUrl(u))}"` : '');
+
+export const leadState = (states, st) => {
+  const group = st?.attributes.group_members || [];
+  return (group.length > 1 && group[0] !== st.entity_id && states?.[group[0]]) || st;
+};
 
 export const isStream = (a) => /:\/\/radio\//.test(a?.media_content_id || '');
 
@@ -88,6 +99,8 @@ export const livePosition = (st) => {
   const d = +a.media_duration || 0;
   return d ? Math.min(p, d) : p;
 };
+
+export const artwork = (st) => st?.attributes.entity_picture_local || st?.attributes.entity_picture || null;
 
 export const assetUrl = (hass, u) => (!u ? null : u.startsWith('/') && hass?.hassUrl ? hass.hassUrl(u) : u);
 

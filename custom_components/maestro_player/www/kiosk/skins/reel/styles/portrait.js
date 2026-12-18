@@ -1,5 +1,5 @@
 import { image } from '../assets.js';
-import { u } from '../units.js';
+import { u } from '../../shared/units.js';
 
 const RULES = `
 .kiosk > * { --tile: ${u(102)}; --u: min(100cqw / 1000, 100cqh / 1500); }

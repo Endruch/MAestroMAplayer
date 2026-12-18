@@ -1,7 +1,7 @@
 import { MinuteTimer, clockText } from '../core/clock.js';
 import { setPower } from './ma.js';
 
-const OFF = ['off', 'standby', 'unavailable', 'unknown'];
+export const OFF = ['off', 'standby', 'unavailable', 'unknown'];
 
 export const entityOn = (hass, id) => {
   const st = hass?.states?.[id];
@@ -60,7 +60,7 @@ export class PowerMixin {
 
   _togglePower() {
     const turnOn = !this._powerOn();
-    setPower(this._hass, this._config.entity, this._config.power_entity, turnOn).catch((e) => this._notify(String(e?.message || e)));
+    setPower(this._hass, this._config.entity, this._config.power_entity, turnOn).catch((e) => this._failed(e));
     this._pwPending = turnOn;
     clearTimeout(this._pwT);
     this._pwT = setTimeout(() => { this._pwPending = null; this._updatePower(); }, 20000);

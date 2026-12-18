@@ -47,23 +47,11 @@ class FavoriteTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.mass.calls, [("music/favorites/add_item", {"item": "spotify--x://track/9"})])
         self.assertNotIn(id(self.mass), self.cache)
 
-    async def test_add_without_uri_uses_playing_track(self):
-        conn = await self.favorite(favorite=True)
-        self.assertEqual(conn.result, {"uri": PLAYING, "favorite": True})
-        self.assertEqual(self.mass.sent("music/favorites/add_item"), [{"item": PLAYING}])
-
     async def test_failed_add_reports_error_and_drops_cache(self):
         self.mass.fail["music/favorites/add_item"] = Exception("offline")
         conn = await self.favorite(favorite=True, uri="library://track/1")
         self.assertEqual(conn.error, ("music_assistant_error", "offline"))
         self.assertNotIn(id(self.mass), self.cache)
-
-    async def test_query_reads_state_without_changes(self):
-        self.mass.responses["music/item_by_uri"] = {"favorite": True}
-        conn = await self.favorite(uri="library://track/1")
-        self.assertEqual(conn.result, {"uri": "library://track/1", "favorite": True})
-        self.assertEqual(self.mass.names(), ["music/item_by_uri"])
-        self.assertIn(id(self.mass), self.cache)
 
     async def test_remove_library_item(self):
         self.mass.responses["music/item_by_uri"] = {"provider": "library", "item_id": "1", "media_type": "track"}
@@ -88,12 +76,6 @@ class FavoriteTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(conn.result, {"uri": "spotify--x://track/9", "favorite": False})
         self.assertEqual(self.mass.sent("music/favorites/remove_item"), [])
         self.assertNotIn(id(self.mass), self.cache)
-
-    async def test_stream_without_uri_is_not_favorable(self):
-        self.hass.update(LIVING, media_content_id="http-stream")
-        conn = await self.favorite(favorite=True)
-        self.assertEqual(conn.result, {"uri": "http-stream", "favorite": None})
-        self.assertEqual(self.mass.calls, [])
 
     async def test_user_without_access_is_refused(self):
         conn = await self.favorite(Connection(allowed=[]), favorite=True, uri="library://track/1")
@@ -199,7 +181,7 @@ class SearchTest(unittest.IsolatedAsyncioTestCase):
         self.results = {"tracks": [track("Love", "Band", provider="spotify--x", duration=180, album={"name": "Hits"})]}
         conn = await self.search("love")
         row = conn.result[0]
-        self.assertEqual((row["duration"], row["artists"], row["album"]), (180, [{"name": "Band"}], {"name": "Hits"}))
+        self.assertEqual((row["duration"], row["by"]), (180, "Band"))
         self.assertEqual(row["source"], {"instance_id": "spotify--x", "domain": "spotify", "name": "Spotify"})
 
     async def test_empty_response_returns_empty_list(self):

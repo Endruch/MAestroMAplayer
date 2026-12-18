@@ -1,17 +1,5 @@
 import { esc } from '../core/maestro-core.js';
-import { bgStyle } from './const.js';
-
-export function parseLrc(lrc) {
-  if (!lrc || typeof lrc !== 'string') return [];
-  const out = [];
-  for (const line of lrc.split(/\r?\n/)) {
-    const tags = [...line.matchAll(/\[(\d+):(\d+(?:\.\d+)?)\]/g)];
-    if (!tags.length) continue;
-    const text = line.replace(/\[[^\]]*\]/g, '').trim();
-    for (const m of tags) out.push({ t: +m[1] * 60 + +m[2], text });
-  }
-  return out.sort((a, b) => a.t - b.t);
-}
+import { bgStyle, artwork } from './const.js';
 
 export class InfoMixin {
   _applyFavorite() {
@@ -38,7 +26,7 @@ export class InfoMixin {
       this._favChanged(uri, want);
     } catch (e) {
       this._fav = !want; this._paintFavorite();
-      this._notify(String(e?.message || e));
+      this._failed(e);
     }
   }
 
@@ -90,9 +78,9 @@ export class InfoMixin {
   _renderInfo() {
     const t = this._t, i = this._info || {};
     const a = this._shown()?.attributes || {};
-    const pic = this._url(a.entity_picture_local || a.entity_picture) || i.image;
+    const pic = this._url(artwork(this._shown())) || i.image;
     const tabs = [];
-    if (i.lrc_lyrics || i.lyrics) tabs.push(['lyrics', t.lyrics]);
+    if (i.synced?.length || i.lyrics) tabs.push(['lyrics', t.lyrics]);
     if (i.artist_description) tabs.push(['artist', t.aboutArtist]);
     if (i.album_description || i.album_review) tabs.push(['album', t.aboutAlbum]);
     if (i.track_description) tabs.push(['track', t.aboutTrack]);
@@ -125,8 +113,8 @@ export class InfoMixin {
     const i = this._info || {};
     this._lrc = null;
     this._lyIdx = -1;
-    const chips = (i.genres || []).length ? `<div class="chips">${i.genres.slice(0, 8).map((g) => `<span class="chip">${esc(g)}</span>`).join('')}</div>` : '';
-    const links = (i.links || []).length ? `<div class="links">${i.links.slice(0, 6).map((l) => `<a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.type || 'link')}</a>`).join('')}</div>` : '';
+    const chips = (i.genres || []).length ? `<div class="chips">${i.genres.map((g) => `<span class="chip">${esc(g)}</span>`).join('')}</div>` : '';
+    const links = (i.links || []).length ? `<div class="links">${i.links.map((l) => `<a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.type || 'link')}</a>`).join('')}</div>` : '';
     const scroller = body.parentElement;
     scroller.scrollTop = 0;
     if (!this._infoTab) {
@@ -134,12 +122,11 @@ export class InfoMixin {
       return;
     }
     if (this._infoTab === 'lyrics') {
-      const lrc = parseLrc(i.lrc_lyrics);
-      if (lrc.length) {
-        this._lrc = lrc;
-        body.innerHTML = lrc.map((l, n) => `<div class="ly" data-n="${n}">${esc(l.text) || '&nbsp;'}</div>`).join('');
+      if (i.synced?.length) {
+        this._lrc = i.synced;
+        body.innerHTML = i.synced.map(([, text], n) => `<div class="ly" data-n="${n}">${esc(text) || '&nbsp;'}</div>`).join('');
         body.querySelectorAll('.ly').forEach((el) => {
-          el.onclick = () => this._command('seek', { position: Math.max(0, lrc[+el.dataset.n].t) });
+          el.onclick = () => this._command('seek', { position: i.synced[+el.dataset.n][0] });
         });
         const pause = () => { this._lyHold = Date.now() + 4000; };
         scroller.onwheel = pause;
@@ -153,7 +140,7 @@ export class InfoMixin {
   _syncLyrics(st) {
     const pos = this._position(st) + 0.3;
     let idx = -1;
-    for (let n = 0; n < this._lrc.length && this._lrc[n].t <= pos; n++) idx = n;
+    for (let n = 0; n < this._lrc.length && this._lrc[n][0] <= pos; n++) idx = n;
     if (idx === this._lyIdx) return;
     this._lyIdx = idx;
     const body = this.shadowRoot.getElementById('infoBody');

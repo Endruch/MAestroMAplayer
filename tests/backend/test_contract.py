@@ -12,6 +12,8 @@ player = load("player")
 status = load("status")
 queue = load("queue")
 info = load("info")
+dsp = load("dsp")
+helpers = load("helpers")
 
 WWW = ROOT / "maestro_player" / "www" / "player"
 BRIDGE = Path(__file__).with_name("card_bridge.mjs")
@@ -21,7 +23,7 @@ TRACK = "library://track/1"
 CALL = re.compile(
     r"(?<!\w)(?:_ws|_command|ws)\(\s*'(?P<a>[\w/]+)'"
     r"|\bplayerWS\([^,()]+,\s*[^,()]+,\s*'(?P<b>[\w/]+)'"
-    r"|\bthis\._regroup\((?P<c>)"
+    r"|\bthis\._saveDsp\((?P<c>)"
     r"|type:\s*'maestro_player/player/(?P<d>[\w/]+)'"
 )
 
@@ -117,7 +119,7 @@ def card_calls():
                 sent.pop("type")
                 calls.append((where, m.group("d"), sent, maybe, True))
                 continue
-            name = m.group("a") or m.group("b") or "group"
+            name = m.group("a") or m.group("b") or "dsp/save"
             arg = argument(text, m.end(), m.group("c") is not None)
             if arg is None:
                 calls.append((where, name, {"entity_id": None}, set(), True))
@@ -193,6 +195,15 @@ class CommandContractTest(unittest.TestCase):
                 body = {k: v for k, v in msg.items() if k != "type"}
                 quoted = {k: f"'{v}'" if isinstance(v, str) else json.dumps(v) for k, v in body.items()}
                 self.assertEqual(self.problems(name, quoted, set(), True), [])
+
+
+class SharedConstantsTest(unittest.TestCase):
+    def test_card_display_constants_match_the_backend(self):
+        card = node("constants")
+        self.assertEqual(card["EQ_FREQS"], list(dsp.FREQS))
+        self.assertEqual(card["EQ_MAX"], dsp.EQ_MAX)
+        self.assertEqual(card["OFF"], list(helpers.OFF_STATES))
+        self.assertEqual(card["ACTIVE"], list(status._ACTIVE))
 
 
 class CommandRoundTripTest(unittest.IsolatedAsyncioTestCase):
@@ -276,7 +287,7 @@ class StatusContractTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(card["source"], snapshot["queue"]["source"])
         self.assertTrue(card["dynamic"])
         self.assertEqual(card["eq"], snapshot["eq"])
-        self.assertEqual(sorted(card["calls"]), sorted(["favorite", "info", "wave", "eq", "rooms", "library"]))
+        self.assertEqual(sorted(card["calls"]), sorted(["favorite", "info", "wave", "eq", "rooms", "sources", "library"]))
 
 
 if __name__ == "__main__":

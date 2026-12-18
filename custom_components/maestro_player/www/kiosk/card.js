@@ -1,6 +1,6 @@
 import { clamp } from '../core/maestro-core.js';
 import { MaestroPlayerCard } from '../player/card.js';
-import { togglePlayback } from '../player/ma.js';
+import { artwork, cssUrl } from '../player/const.js';
 import { TAG, TEXT, DEFAULTS, readConfig } from './const.js';
 import { openCardEditor } from './dashboard.js';
 import { IdleTimer } from './idle.js';
@@ -15,11 +15,8 @@ import { STAGE_STYLE, Stage } from './stage.js';
 import { VuMeter } from './vu.js';
 
 const VOLUME_STEP = 0.02;
-const VOLUME_RATE = 250;
-const HOLD = 1500;
 const TITLE_MIN = 0.55;
 const MINUTE = 60000;
-const OFF_IDLE = 30000;
 const FIXED = { mode: 'section', collapsible: false };
 const IDS = {
   card: 'card', title: 'title', artist: 'artist', vol: 'vol', muteBtn: 'muteBtn', settings: 'settingsBtn', roomList: 'roomList',
@@ -47,9 +44,8 @@ export class MaestroKioskCard extends withRooms(withMedia(MaestroPlayerCard)) {
 
   _idleDelay() {
     const { screensaver, screensaver_timeout: minutes } = this._kiosk;
-    if (!screensaver) return 0;
-    if (!this._powerOn()) return minutes * MINUTE || OFF_IDLE;
-    return this._shown()?.state === 'playing' ? 0 : minutes * MINUTE;
+    if (!screensaver || (this._powerOn() && this._shown()?.state === 'playing')) return 0;
+    return minutes * MINUTE;
   }
 
   _rest() {
@@ -135,7 +131,7 @@ export class MaestroKioskCard extends withRooms(withMedia(MaestroPlayerCard)) {
     this._panel = null;
     this._infoUri = undefined;
     this._inlineDone = this._libInlineDone = this._qInlineDone = false;
-    this._bindTransport($);
+    this._bindTransport();
     this._bindSeek();
     this._bindVolume($);
     this._bindMedia($);
@@ -152,21 +148,14 @@ export class MaestroKioskCard extends withRooms(withMedia(MaestroPlayerCard)) {
     return this._maCandidates().filter((id) => this._state(id)).length < 2;
   }
 
-  _bindTransport($) {
+  _bindTransport() {
+    super._bindTransport();
     const e = this._els;
-    e.play.onclick = () => togglePlayback(this._hass, this._config.entity).catch((err) => this._notify(String(err?.message || err)));
-    e.shuffle.onclick = () => this._command('mode', { mode: 'shuffle' });
-    e.repeat.onclick = () => this._command('mode', { mode: 'repeat' });
-    e.fav.onclick = () => this._toggleFavorite();
     e.infoBtn.onclick = () => this._growInfo();
     e.settings.onclick = () => this._openSettings();
     e.infoBtn.hidden = !this._kiosk.info;
-    if (this._kiosk.info) $('infoClose').onclick = () => this._growInfo();
-    e.muteBtn.onclick = () => this._muteAll();
+    if (this._kiosk.info) this.shadowRoot.getElementById('infoClose').onclick = () => this._growInfo();
     e.power.hidden = !this._hasPower();
-    e.power.onclick = () => this._togglePower();
-    $('nextBtn').onclick = () => this._command('next');
-    $('prevBtn').onclick = () => this._command('previous');
   }
 
   _openSaver() {
@@ -193,8 +182,7 @@ export class MaestroKioskCard extends withRooms(withMedia(MaestroPlayerCard)) {
     const seen = this._power;
     this._power = { on, entity };
     if (!on && this._els.infoBox?.classList.contains('big')) this._growInfo();
-    if (seen && (seen.entity !== entity || seen.on === on)) return;
-    if (!on && !this.preview && this._kiosk.screensaver) this._openSaver(); else if (seen && on) this._closeSaver();
+    if (seen?.entity === entity && !seen.on && on) this._closeSaver();
   }
 
   _changed(prev, hass) {
@@ -214,33 +202,9 @@ export class MaestroKioskCard extends withRooms(withMedia(MaestroPlayerCard)) {
 
   _infoGone() { this._els.info.replaceChildren(); }
 
-  _bindSeek() {
-    const move = (f) => { this._seekFrac = f; };
-    const end = (f) => {
-      this._seekTo(f);
-      clearTimeout(this._seekT);
-      this._seekT = setTimeout(() => { this._seekFrac = null; this._wake(); }, HOLD);
-    };
-    this._drag(this._els.progress, move, end);
-    this._drag(this._els.wave, move, end);
-  }
-
   _bindVolume($) {
-    let sent = 0;
+    const { move, end } = this._volumeDrag();
     const level = () => this._volFrac ?? clamp(+this._state()?.attributes.volume_level || 0);
-    const move = (f) => {
-      this._volFrac = f;
-      this._setSlider(this._els.vol, f);
-      const now = Date.now();
-      if (now - sent > VOLUME_RATE) { sent = now; this._setMasterVolume(f); }
-    };
-    const end = (f) => {
-      this._volFrac = f;
-      this._setSlider(this._els.vol, f);
-      this._setMasterVolume(f);
-      clearTimeout(this._volT);
-      this._volT = setTimeout(() => { this._volFrac = null; }, HOLD);
-    };
     bindKnob(this._els.vol, { get: level, move, end });
     for (const [id, step] of [['volDown', -VOLUME_STEP], ['volUp', VOLUME_STEP]]) {
       const key = $(id);
@@ -268,9 +232,11 @@ export class MaestroKioskCard extends withRooms(withMedia(MaestroPlayerCard)) {
 
   _paintCover() {
     const el = this._els.cover;
-    if (!el || el.dataset.pic === (this._pic || '')) return;
-    el.dataset.pic = this._pic || '';
-    el.style.backgroundImage = this._pic ? `url(${JSON.stringify(this._pic)})` : '';
+    if (!el) return;
+    const pic = (this._active && this._url(artwork(this._shown()))) || '';
+    if (el.dataset.pic === pic) return;
+    el.dataset.pic = pic;
+    el.style.backgroundImage = cssUrl(pic);
   }
 
   _fitTitle() {

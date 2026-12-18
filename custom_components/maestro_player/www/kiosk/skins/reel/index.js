@@ -1,24 +1,11 @@
+import { loadFonts } from '../../../core/fonts.js';
 import { asset } from './assets.js';
 import { html } from './template.js';
 import { style } from './styles/index.js';
 import { Reels } from './reels.js';
 
-const FONTS = { 'MAestro Tube': 'tube.ttf', 'MAestro Notebook': 'notebook.ttf' };
-
-let loaded = false;
-
-function load() {
-  if (loaded) return;
-  loaded = true;
-  for (const [family, file] of Object.entries(FONTS)) {
-    const face = new FontFace(family, `url("${asset(file)}")`, { display: 'swap' });
-    document.fonts.add(face);
-    face.load().catch(() => {});
-  }
-}
-
 export const reel = {
-  load,
+  load: () => loadFonts({ 'MAestro Tube': asset('tube.ttf'), 'MAestro Notebook': asset('notebook.ttf') }),
   html,
   style,
   motion: (root) => new Reels(root),

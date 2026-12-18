@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from collections.abc import Callable
@@ -11,7 +12,7 @@ from homeassistant.auth.permissions.const import POLICY_CONTROL, POLICY_READ
 from homeassistant.components import websocket_api
 from homeassistant.config_entries import SIGNAL_CONFIG_ENTRY_CHANGED
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.exceptions import HomeAssistantError, Unauthorized
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
@@ -19,7 +20,6 @@ from .const import DOMAIN
 from .helpers import (
     attempt,
     bounds,
-    check,
     get_queue,
     item_out,
     item_source,
@@ -28,8 +28,8 @@ from .helpers import (
     plain,
     queue_id,
     queue_items,
-    resolve,
     run,
+    subscriber,
     target,
     val,
 )
@@ -47,7 +47,7 @@ _FAV_MAX = 20000
 LIBRARY_LISTS = {"track": "tracks", "radio": "radios", "album": "albums", "artist": "artists",
                   "playlist": "playlists", "podcast": "podcasts", "audiobook": "audiobooks"}
 LOCKED = "Played and playing tracks can't be changed while music plays"
-_MEDIA_EVENTS = ("MEDIA_ITEM_ADDED", "MEDIA_ITEM_UPDATED", "MEDIA_ITEM_DELETED", "FAVORITE_UPDATED")
+_MEDIA_EVENTS = ("MEDIA_ITEM_ADDED", "MEDIA_ITEM_UPDATED", "MEDIA_ITEM_DELETED", "FAVORITE_UPDATED", "PROVIDERS_UPDATED")
 
 Listener = Callable[[str, str, dict[str, Any] | None], None]
 
@@ -56,6 +56,26 @@ def _trim(store: dict[str, float]) -> None:
     if len(store) > _KEEP:
         for key in sorted(store, key=store.get)[: len(store) - _KEEP]:
             del store[key]
+
+
+def _item_uris(item: dict[str, Any], media_type: str) -> set[str]:
+    uris = {item["uri"]} if item.get("uri") else set()
+    for m in item.get("provider_mappings") or []:
+        if isinstance(m, dict) and m.get("provider_instance") and m.get("item_id") is not None:
+            uris.add(f"{m['provider_instance']}://{media_type}/{m['item_id']}")
+    return uris
+
+
+def _favorite_changed(kind: Any, item: dict[str, Any], media_type: str, found: set[str]) -> bool:
+    if kind == "favorite_updated":
+        return True
+    if kind == "media_item_deleted" or item.get("favorite") is False:
+        return item.get("uri") in found
+    return bool(item.get("favorite")) and not _item_uris(item, media_type) <= found
+
+
+def _listeners(hass: HomeAssistant) -> set[Listener]:
+    return hass.data.setdefault(f"{_DATA}_listeners", set())
 
 
 def queue_sig(data: dict[str, Any]) -> tuple:
@@ -68,8 +88,9 @@ class QueueWatcher:
     def __init__(self, hass: HomeAssistant) -> None:
         self.hass = hass
         self.subs: dict[int, tuple[Any, list[Callable[[], None]]]] = {}
-        self.listeners: set[Listener] = set()
+        self.listeners = _listeners(hass)
         self.favorites: dict[int, dict[str, set[str]]] = {}
+        self.loading: dict[tuple[int, str], asyncio.Task] = {}
         self.dynamic: dict[str, bool] = {}
         self.current: dict[str, Any] = {}
         self.seen: dict[str, dict[str, float]] = {}
@@ -122,14 +143,13 @@ class QueueWatcher:
                 unsub()
             except Exception:
                 pass
-        self.favorites.pop(key, None)
+        self._forget(key)
 
     @callback
     def unload(self) -> None:
         self.unsub_entries()
         for key in list(self.subs):
             self._drop(key)
-        self.listeners.clear()
 
     def listen(self, listener: Listener) -> Callable[[], None]:
         self.listeners.add(listener)
@@ -187,8 +207,8 @@ class QueueWatcher:
         return handler
 
     def _media_handler(self, key: int):
-        def handler(_event: Any) -> None:
-            self.favorites.pop(key, None)
+        def handler(event: Any) -> None:
+            self._favorite_event(key, event)
             self.library += 1
             self._notify("media", "", None)
 
@@ -210,28 +230,60 @@ class QueueWatcher:
         _trim(seen)
         return seen
 
+    def refresh(self) -> None:
+        self.sync()
+        self._notify("media", "", None)
+
     def forget_favorites(self, mass: Any) -> None:
-        self.favorites.pop(id(mass), None)
+        self._forget(id(mass))
+
+    def _forget(self, key: int) -> None:
+        self.favorites.pop(key, None)
+        for job in [j for j in self.loading if j[0] == key]:
+            del self.loading[job]
+
+    def _favorite_event(self, key: int, event: Any) -> None:
+        item = plain(getattr(event, "data", None))
+        if not isinstance(item, dict):
+            self._forget(key)
+            return
+        media_type = str(val(item.get("media_type")))
+        if media_type not in LIBRARY_LISTS:
+            return
+        self.loading.pop((key, media_type), None)
+        cache = self.favorites.get(key, {})
+        if media_type in cache and _favorite_changed(val(getattr(event, "event", None)), item, media_type, cache[media_type]):
+            del cache[media_type]
 
     async def favorite_uris(self, mass: Any, media_types: set[Any]) -> tuple[set[str], set[str]]:
-        cache = self.favorites.setdefault(id(mass), {})
         uris: set[str] = set()
         loaded: set[str] = set()
         for media_type in {str(m) for m in media_types}:
-            name = LIBRARY_LISTS.get(media_type)
-            if not name:
+            found = await self._favorites_of(mass, media_type) if media_type in LIBRARY_LISTS else None
+            if found is None:
                 continue
-            if media_type not in cache:
-                found = await self._load_favorites(mass, name, media_type)
-                if found is None:
-                    continue
-                if self.favorites.get(id(mass)) is cache:
-                    cache[media_type] = found
-            else:
-                found = cache[media_type]
             loaded.add(media_type)
             uris |= found
         return uris, loaded
+
+    async def _favorites_of(self, mass: Any, media_type: str) -> set[str] | None:
+        cached = self.favorites.get(id(mass), {}).get(media_type)
+        if cached is not None:
+            return cached
+        key = (id(mass), media_type)
+        job = self.loading.get(key)
+        if job is None:
+            job = self.hass.async_create_task(self._load_favorites(mass, LIBRARY_LISTS[media_type], media_type))
+            self.loading[key] = job
+            job.add_done_callback(lambda done: self._favorites_loaded(key, done))
+        return await asyncio.shield(job)
+
+    def _favorites_loaded(self, key: tuple[int, str], job: asyncio.Task) -> None:
+        if self.loading.get(key) is not job:
+            return
+        del self.loading[key]
+        if not job.cancelled() and not job.exception() and job.result() is not None:
+            self.favorites.setdefault(key[0], {})[key[1]] = job.result()
 
     @staticmethod
     async def _load_favorites(mass: Any, name: str, media_type: str) -> set[str] | None:
@@ -242,12 +294,7 @@ class QueueWatcher:
             if page is None:
                 return None if offset == 0 else uris
             for item in page:
-                item = plain(item) or {}
-                if item.get("uri"):
-                    uris.add(item["uri"])
-                for m in item.get("provider_mappings") or []:
-                    if isinstance(m, dict) and m.get("provider_instance") and m.get("item_id") is not None:
-                        uris.add(f"{m['provider_instance']}://{media_type}/{m['item_id']}")
+                uris |= _item_uris(plain(item) or {}, media_type)
             if len(page) < _FAV_PAGE:
                 break
             offset += _FAV_PAGE
@@ -259,6 +306,12 @@ def watcher(hass: HomeAssistant) -> QueueWatcher:
     if found is None:
         found = hass.data[_DATA] = QueueWatcher(hass)
     return found
+
+
+@callback
+def async_setup_queues(hass: HomeAssistant) -> None:
+    if _listeners(hass):
+        watcher(hass).refresh()
 
 
 @callback
@@ -293,16 +346,10 @@ def _queue_image(mass: Any, qi: dict[str, Any]) -> str | None:
 )
 @callback
 def ws_queue_subscribe(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    if not (found := subscriber(hass, connection, msg)):
+        return
     entity_id = msg["entity_id"]
-    try:
-        check(connection, entity_id, POLICY_READ)
-        mass, player_id = resolve(hass, entity_id)
-    except Unauthorized:
-        connection.send_error(msg["id"], websocket_api.ERR_UNAUTHORIZED, "Not allowed for this player")
-        return
-    except HomeAssistantError as err:
-        connection.send_error(msg["id"], "music_assistant_error", str(err))
-        return
+    mass, player_id = found
     watch = watcher(hass)
     watch.ensure(mass)
     start = queue_id(hass, entity_id, player_id)

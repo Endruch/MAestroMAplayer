@@ -5,6 +5,7 @@ import logging
 import time
 from typing import Any
 
+from homeassistant.auth.permissions.const import POLICY_READ
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, Unauthorized
@@ -24,24 +25,23 @@ def check(connection: websocket_api.ActiveConnection, entity_id: str, policy: st
         raise Unauthorized(entity_id=entity_id)
 
 
+def _client(entry: Any) -> Any:
+    return getattr(getattr(entry, "runtime_data", None), "mass", None)
+
+
 def resolve(hass: HomeAssistant, entity_id: str) -> tuple[Any, str]:
     ent = er.async_get(hass).async_get(entity_id)
     if ent is None or ent.platform != "music_assistant" or not ent.config_entry_id:
         raise HomeAssistantError(f"{entity_id} is not a Music Assistant player")
-    entry = hass.config_entries.async_get_entry(ent.config_entry_id)
-    mass = getattr(getattr(entry, "runtime_data", None), "mass", None)
+    mass = _client(hass.config_entries.async_get_entry(ent.config_entry_id))
     if mass is None:
         raise HomeAssistantError("Music Assistant is not loaded")
     return mass, ent.unique_id
 
 
 def masses(hass: HomeAssistant) -> list[Any]:
-    found = []
-    for entry in hass.config_entries.async_entries("music_assistant"):
-        mass = getattr(getattr(entry, "runtime_data", None), "mass", None)
-        if mass is not None:
-            found.append(mass)
-    return found
+    found = (_client(entry) for entry in hass.config_entries.async_entries("music_assistant"))
+    return [mass for mass in found if mass is not None]
 
 
 def playing_entity(hass: HomeAssistant, entity_id: str) -> str:
@@ -205,7 +205,7 @@ def item_source(mass: Any, obj: dict[str, Any], instance: str | None = None) -> 
     return {"instance_id": instance, "domain": base, "name": base.replace("_", " ").title()}
 
 
-def item_out(mass: Any, obj: Any) -> dict[str, Any]:
+def item_out(mass: Any, obj: Any, owner: bool = True) -> dict[str, Any]:
     from music_assistant_models.media_items import media_from_dict
 
     obj = plain(obj)
@@ -214,6 +214,7 @@ def item_out(mass: Any, obj: Any) -> dict[str, Any]:
     except Exception:
         img = None
     album = obj.get("album")
+    names = [str(a["name"]) for a in (obj.get("artists") or []) if isinstance(a, dict) and a.get("name")]
     kind = val(obj.get("media_type"))
     return {
         "name": obj.get("name"),
@@ -222,9 +223,7 @@ def item_out(mass: Any, obj: Any) -> dict[str, Any]:
         "path": obj.get("path"),
         "playable": bool(obj.get("uri")) and obj.get("is_playable", True) is not False and (kind == "folder" or kind in PLAY_TYPES),
         "image": img,
-        "artists": [{"name": a["name"]} for a in (obj.get("artists") or []) if isinstance(a, dict) and a.get("name")],
-        "album": {"name": album["name"]} if isinstance(album, dict) and album.get("name") else None,
-        "owner": obj.get("owner"),
+        "by": ", ".join(names) or (obj.get("owner") if owner else None) or (album.get("name") if isinstance(album, dict) else None),
     }
 
 
@@ -233,14 +232,27 @@ def _api_changed(text: str) -> bool:
     return "command" in low and ("invalid" in low or "unknown" in low or "not found" in low)
 
 
+def _refuse(connection: Any, msg: dict[str, Any], err: HomeAssistantError) -> None:
+    if isinstance(err, Unauthorized):
+        connection.send_error(msg["id"], websocket_api.ERR_UNAUTHORIZED, "Not allowed for this player")
+    else:
+        connection.send_error(msg["id"], "music_assistant_error", str(err))
+
+
+def subscriber(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> tuple[Any, str] | None:
+    try:
+        check(connection, msg["entity_id"], POLICY_READ)
+        return resolve(hass, msg["entity_id"])
+    except HomeAssistantError as err:
+        _refuse(connection, msg, err)
+        return None
+
+
 async def run(connection, msg, coro) -> None:
     try:
         result = await coro
-    except Unauthorized:
-        connection.send_error(msg["id"], websocket_api.ERR_UNAUTHORIZED, "Not allowed for this player")
-        return
     except HomeAssistantError as err:
-        connection.send_error(msg["id"], "music_assistant_error", str(err))
+        _refuse(connection, msg, err)
         return
     except ImportError as err:
         _LOGGER.warning("%s failed, Music Assistant API changed: %r", msg.get("type"), err)

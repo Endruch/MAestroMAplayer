@@ -119,6 +119,35 @@ class StatusTest(unittest.IsolatedAsyncioTestCase):
         self.hass.data[dsp._DATA].set([LIVING], True)
         await until(lambda: self.merged()["eq"]["auto"])
 
+    async def test_open_status_survives_integration_reload(self):
+        await dsp.async_setup_auto_dsp(self.hass)
+        self.addCleanup(dsp.async_unload_auto_dsp, self.hass)
+        self.open()
+        await until(lambda: "eq" in self.merged())
+        dsp.async_unload_auto_dsp(self.hass)
+        queue.async_unload_queues(self.hass)
+        self.assertEqual(self.mass.subscribed, [])
+        await dsp.async_setup_auto_dsp(self.hass)
+        queue.async_setup_queues(self.hass)
+        self.assertEqual(len(self.mass.subscribed), 3)
+        self.hass.data[dsp._DATA].set([LIVING], True)
+        await until(lambda: self.merged()["eq"]["auto"])
+        self.mass.responses["player_queues/get"] = {**self.mass.responses["player_queues/get"], "items": 8}
+        for handler in self.mass.handlers(EventType.QUEUE_UPDATED):
+            handler(SimpleNamespace(object_id="q_living", data={}))
+        await until(lambda: self.merged()["queue"]["items"] == 8)
+
+    async def test_changed_sources_are_pushed(self):
+        def source(name):
+            return SimpleNamespace(instance_id=name, domain=name, name=name, type="music", available=True, supported_features=[])
+        self.mass.providers = [source("spotify")]
+        self.open()
+        await until(lambda: self.merged().get("sources") == ["spotify"])
+        self.mass.providers = [source("spotify"), source("tidal")]
+        for handler in self.mass.handlers(EventType.PROVIDERS_UPDATED):
+            handler(SimpleNamespace(event=EventType.PROVIDERS_UPDATED, object_id=None, data=[]))
+        await until(lambda: self.merged()["sources"] == ["spotify", "tidal"])
+
     async def test_rooms_list_music_assistant_players_main_first(self):
         self.hass.add_player("media_player.attic")
         self.hass.add_player("media_player.tv", platform="cast")
@@ -133,6 +162,14 @@ class StatusTest(unittest.IsolatedAsyncioTestCase):
         self.open()
         self.assertEqual(self.conn.error, ("music_assistant_error", "Music Assistant is not loaded"))
         self.assertEqual(self.conn.subscriptions, {})
+
+
+
+class LyricsTest(unittest.TestCase):
+    def test_synced_lyrics_are_timed_rows(self):
+        lrc = "[ar:Band]\n[00:12.50]Second\n[00:01.00][01:00]First\n\nplain"
+        self.assertEqual(info.synced_lyrics(lrc), [[1.0, "First"], [12.5, "Second"], [60.0, "First"]])
+        self.assertEqual(info.synced_lyrics(None), [])
 
 
 if __name__ == "__main__":

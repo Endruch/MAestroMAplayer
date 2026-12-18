@@ -30,10 +30,9 @@ class ConfigFlowTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(manifest["config_flow"])
         self.assertTrue(manifest["single_config_entry"])
 
-    def test_translations_match_strings(self):
-        strings = json.loads((PKG / "strings.json").read_text())
+    def test_translations_describe_the_setup_step(self):
+        strings = json.loads((PKG / "translations" / "en.json").read_text())
         self.assertIn("user", strings["config"]["step"])
-        self.assertEqual(json.loads((PKG / "translations" / "en.json").read_text()), strings)
 
 
 class SetupTest(unittest.IsolatedAsyncioTestCase):

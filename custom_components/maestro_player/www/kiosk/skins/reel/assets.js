@@ -1,5 +1,3 @@
-const BASE = new URL('./assets/', import.meta.url).href;
+import { assetsOf } from '../shared/assets.js';
 
-export const asset = (name) => BASE + name;
-
-export const image = (name) => `url("${BASE}${name}.webp")`;
+export const { asset, image } = assetsOf(import.meta.url);

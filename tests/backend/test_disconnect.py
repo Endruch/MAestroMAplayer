@@ -50,7 +50,7 @@ class DisconnectTest(unittest.IsolatedAsyncioTestCase):
     async def test_commands_report_unloaded_music_assistant(self):
         self.disconnect()
         for handler, extra in ((queue.ws_queue_items, {}), (playback.ws_resume, {}), (playback.ws_play, {"media": "x://1"}),
-                               (dsp.ws_dsp_get, {}), (group.ws_group, {"add": [KITCHEN], "remove": [], "power": {}})):
+                               (dsp.ws_dsp_get, {}), (group.ws_group, {"room": KITCHEN, "power": {}})):
             with self.subTest(handler=handler.__name__):
                 conn = await self.call(handler, **extra)
                 self.assertEqual(conn.error, ("music_assistant_error", "Music Assistant is not loaded"))

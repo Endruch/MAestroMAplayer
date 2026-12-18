@@ -12,7 +12,8 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
 
-from .helpers import attempt, item_out, item_source, playing_uri, plain, run, target, val
+from .helpers import attempt, item_out, item_source, plain, run, target, val
+from .info import lookup
 from .queue import LIBRARY_LISTS, watcher
 
 _HIDDEN_PROVIDERS = {"builtin"}
@@ -35,6 +36,21 @@ _TABS: dict[str, dict[str, Any]] = {
 _last_sync: dict[str, float] = {}
 
 
+def music_sources(mass: Any, feature: str | None = None) -> list[dict[str, str]]:
+    out = []
+    for prov in mass.providers:
+        features = {str(val(f)) for f in (getattr(prov, "supported_features", None) or [])}
+        if (
+            val(getattr(prov, "type", None)) != "music"
+            or prov.domain in _HIDDEN_PROVIDERS
+            or not getattr(prov, "available", True)
+            or (feature and feature not in features)
+        ):
+            continue
+        out.append({"instance_id": prov.instance_id, "domain": prov.domain, "name": prov.name or prov.domain})
+    return sorted(out, key=lambda p: p["name"].lower())
+
+
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "maestro_player/player/providers",
@@ -46,18 +62,7 @@ _last_sync: dict[str, float] = {}
 async def ws_providers(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     async def _do():
         mass, _pid, _qid = target(hass, connection, msg["entity_id"], POLICY_READ)
-        out = []
-        for prov in mass.providers:
-            features = {str(val(f)) for f in (getattr(prov, "supported_features", None) or [])}
-            if (
-                val(getattr(prov, "type", None)) != "music"
-                or prov.domain in _HIDDEN_PROVIDERS
-                or not getattr(prov, "available", True)
-                or msg["feature"] not in features
-            ):
-                continue
-            out.append({"instance_id": prov.instance_id, "domain": prov.domain, "name": prov.name or prov.domain})
-        return sorted(out, key=lambda p: p["name"].lower())
+        return music_sources(mass, msg["feature"])
 
     await run(connection, msg, _do())
 
@@ -124,13 +129,11 @@ async def _history(mass: Any, kind: str, limit: int) -> list[dict[str, Any]]:
     refs = [plain(r) or {} for r in recent or []]
     gate = asyncio.Semaphore(_LOOKUPS)
 
-    async def lookup(ref: dict[str, Any]) -> Any:
-        if not ref.get("uri"):
-            return None
+    async def full_item(ref: dict[str, Any]) -> dict[str, Any]:
         async with gate:
-            return await attempt(mass.send_command("music/item_by_uri", uri=ref["uri"]))
+            return await lookup(mass, ref.get("uri"))
 
-    full = await asyncio.gather(*(lookup(r) for r in refs))
+    full = await asyncio.gather(*(full_item(r) for r in refs))
     return [item_out(mass, f or r) for r, f in zip(refs, full)]
 
 
@@ -139,7 +142,7 @@ async def _library_items(mass: Any, kind: str, favorite: bool, limit: int) -> li
     if favorite:
         args["favorite"] = True
     items = await mass.send_command(f"music/{LIBRARY_LISTS[kind]}/library_items", **args)
-    return [{**item_out(mass, it), "owner": None} for it in items or []]
+    return [item_out(mass, it, owner=False) for it in items or []]
 
 
 @websocket_api.websocket_command(
@@ -173,27 +176,22 @@ async def ws_library(hass: HomeAssistant, connection, msg: dict[str, Any]) -> No
     {
         vol.Required("type"): "maestro_player/player/favorite",
         vol.Required("entity_id"): cv.entity_id,
-        vol.Optional("favorite"): bool,
-        vol.Optional("uri"): str,
+        vol.Required("favorite"): bool,
+        vol.Required("uri"): str,
     }
 )
 @websocket_api.async_response
 async def ws_favorite(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     async def _do():
-        want = msg.get("favorite")
-        mass, _pid, _qid = target(hass, connection, msg["entity_id"], POLICY_READ if want is None else POLICY_CONTROL)
-        uri = msg.get("uri") or playing_uri(hass, msg["entity_id"])
-        if not uri or "://" not in uri:
-            return {"uri": uri, "favorite": None}
-        if want:
+        mass, _pid, _qid = target(hass, connection, msg["entity_id"], POLICY_CONTROL)
+        uri = msg["uri"]
+        if msg["favorite"]:
             try:
                 await mass.send_command("music/favorites/add_item", item=uri)
             finally:
                 watcher(hass).forget_favorites(mass)
             return {"uri": uri, "favorite": True}
         item = plain(await mass.send_command("music/item_by_uri", uri=uri)) or {}
-        if want is None:
-            return {"uri": uri, "favorite": bool(item.get("favorite"))}
         media_type = val(item.get("media_type"))
         try:
             lib = item if item.get("provider") == "library" else plain(await mass.send_command(

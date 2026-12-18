@@ -61,15 +61,27 @@ export class LibraryMixin {
     this._loadLib(this._tab);
     if (this._libQueue && qOpen) this._setLibQueue(true);
     else this._libQueue = false;
-    const wantsSources = this._config.auto_sources || (this._config.source_tabs || []).some((x) => x.startsWith(PROV));
-    if (wantsSources && this._providers === undefined) {
-      this._providers = null;
-      const gen = this._gen;
-      this._fetchProviders().then((list) => {
-        this._providers = list.length ? list : undefined;
-        if (this._isCurrent(gen) && list.length && this._libOpen()) this._renderSources();
-      });
-    }
+    if (this._wantsSources() && this._providers === undefined) { this._providers = null; this._loadProviders(); }
+  }
+
+  _wantsSources() { return this._config.auto_sources || (this._config.source_tabs || []).some((x) => x.startsWith(PROV)); }
+
+  async _loadProviders() {
+    const gen = this._gen;
+    const list = await this._fetchProviders();
+    if (list.length) this._providers = list; else this._providers ||= undefined;
+    if (this._isCurrent(gen) && list.length && this._libOpen()) this._renderSources();
+  }
+
+  _followSources(ids) {
+    const sig = ids?.join();
+    if (sig === undefined || sig === this._sourcesSig) return;
+    const known = this._sourcesSig !== undefined;
+    this._sourcesSig = sig;
+    if (!known) return;
+    this._srcList = null;
+    this._searchCache = null;
+    if (this._wantsSources()) this._loadProviders(); else if (this._libOpen()) this._renderFilters();
   }
 
   _tabList() {
@@ -97,6 +109,7 @@ export class LibraryMixin {
 
   _libraryChanged() {
     for (const c of Object.values(this._libCache || {})) c.ts = 0;
+    this._searchCache = null;
     clearTimeout(this._libT);
     this._libT = setTimeout(() => { if (this._libOpen() && !this._libQueue && this._tab) this._loadLib(this._tab); }, LIB_RELOAD);
   }
@@ -126,7 +139,7 @@ export class LibraryMixin {
       this._libCache[key] = { ts: r.syncing ? 0 : Date.now(), items: r.items };
       show(r.items);
     } catch (err) {
-      if (current()) list.innerHTML = `<div class="msg">${t.error}<br><small>${esc(err?.message || err)}</small></div>`;
+      if (current()) list.innerHTML = `<div class="msg">${this._errorHtml(err)}</div>`;
     }
   }
 
@@ -159,7 +172,7 @@ export class LibraryMixin {
       if (!this._isCurrent(gen)) return;
       if (this._tab === tab && this._libOpen()) this._renderLib(list, items);
     } catch (err) {
-      if (this._isCurrent(gen) && this._tab === tab) list.innerHTML = `<div class="msg">${t.error}<br><small>${esc(err?.message || err)}</small></div>`;
+      if (this._isCurrent(gen) && this._tab === tab) list.innerHTML = `<div class="msg">${this._errorHtml(err)}</div>`;
     }
   }
 
@@ -167,8 +180,7 @@ export class LibraryMixin {
     if (!items.length) { list.innerHTML = `<div class="msg">${this._t.empty}</div>`; return; }
     list.scrollLeft = 0;
     list.innerHTML = items.map((it, i) => {
-      const img = typeof it.image === 'string' ? it.image : it.image?.path;
-      const sub = (it.artists || []).map((x) => x.name).filter(Boolean).join(', ') || it.owner || it.album?.name || (this._t[it.media_type] || '');
+      const sub = it.by || (this._t[it.media_type] || '');
       const folder = it.media_type === 'folder';
       const icon = folder ? FOLDER_P : P.note;
       const playable = it.playable;
@@ -176,7 +188,7 @@ export class LibraryMixin {
           <button class="tadd tmore" title="${esc(this._t.more)}">${MORE_SVG}</button>
         </div>` : '';
       return `<div class="tile ${esc(it.media_type)}" data-i="${i}" title="${esc(it.name)}">
-        <div class="cover" ${bgStyle(img && this._url(img))}>${img ? '' : svg(icon)}${fplay}</div>
+        <div class="cover" ${bgStyle(this._url(it.image))}>${it.image ? '' : svg(icon)}${fplay}</div>
         <div class="t-name">${esc(it.name)}</div><div class="t-sub">${esc(sub)}</div>
       </div>`;
     }).join('');
@@ -184,7 +196,7 @@ export class LibraryMixin {
     const play = (data) => {
       this._closeLib();
       const run = data.folder ? this._playFolder(data.folder, 'replace') : this._playMedia(data.media_id, data.option, data.start);
-      run.catch((e) => this._notify(String(e?.message || e)));
+      run.catch((e) => this._failed(e));
     };
     list.querySelectorAll('.tile').forEach((el) => {
       const it = items[+el.dataset.i];

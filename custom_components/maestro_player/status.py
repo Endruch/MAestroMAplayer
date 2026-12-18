@@ -6,17 +6,17 @@ from typing import Any
 
 import voluptuous as vol
 
-from homeassistant.auth.permissions.const import POLICY_READ
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.exceptions import HomeAssistantError, Unauthorized
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_state_change_event
 
 from .dsp import auto_state, listen_auto
-from .helpers import attempt, check, get_queue, name, playing_entity, resolve, source_name, station, uri_type
+from .helpers import attempt, get_queue, name, playing_entity, resolve, source_name, station, subscriber, uri_type
 from .info import media_info, waveform
+from .library import music_sources
 from .queue import QueueWatcher, watcher
 
 _LOGGER = logging.getLogger(__name__)
@@ -150,6 +150,7 @@ class StatusFeed:
             "library": watcher(self.hass).library,
             "eq": auto_state(self.hass, self.entity_id),
             "rooms": rooms(self.hass, self.entity_id),
+            "sources": [s["instance_id"] for s in music_sources(mass)] if mass else None,
         }
 
     async def _favorite(self, mass: Any, uri: str | None) -> dict[str, Any] | None:
@@ -215,8 +216,7 @@ class StatusFeed:
         if self.unsub_state:
             self.unsub_state()
         self.unsub_watch()
-        if self.unsub_auto:
-            self.unsub_auto()
+        self.unsub_auto()
 
 
 @websocket_api.websocket_command(
@@ -224,18 +224,10 @@ class StatusFeed:
 )
 @callback
 def ws_status(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
-    entity_id = msg["entity_id"]
-    try:
-        check(connection, entity_id, POLICY_READ)
-        mass, _player_id = resolve(hass, entity_id)
-    except Unauthorized:
-        connection.send_error(msg["id"], websocket_api.ERR_UNAUTHORIZED, "Not allowed for this player")
+    if not (found := subscriber(hass, connection, msg)):
         return
-    except HomeAssistantError as err:
-        connection.send_error(msg["id"], "music_assistant_error", str(err))
-        return
-    watcher(hass).ensure(mass)
-    feed = StatusFeed(hass, connection, msg["id"], entity_id)
+    watcher(hass).ensure(found[0])
+    feed = StatusFeed(hass, connection, msg["id"], msg["entity_id"])
     connection.subscriptions[msg["id"]] = feed.close
     connection.send_result(msg["id"])
 

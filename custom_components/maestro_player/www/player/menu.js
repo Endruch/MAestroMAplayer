@@ -1,5 +1,4 @@
-import { svg, esc } from '../core/maestro-core.js';
-import { P } from '../core/maestro-core.js';
+import { P, svg, esc } from '../core/maestro-core.js';
 import { CHECK_P, NEXT_UP_P, ADD_END_P, FOLDER_P, PLAY_NEXT_SVG, HEART_P, HEART_OUT_P } from './const.js';
 
 export class AddMenuMixin {
@@ -39,7 +38,7 @@ export class AddMenuMixin {
         if (opt === 'now') { extra.now(); return; }
         if (opt === 'fav') {
           const want = !fav.favorite;
-          this._favorite(want, fav.uri).then(() => { fav.favorite = want; this._favChanged(fav.uri, want); }).catch((err) => this._notify(String(err?.message || err)));
+          this._favorite(want, fav.uri).then(() => { fav.favorite = want; this._favChanged(fav.uri, want); }).catch((err) => this._failed(err));
           return;
         }
         const run = opt === 'folder' ? this._playFolder(folder, 'add') : play(opt);
@@ -51,7 +50,7 @@ export class AddMenuMixin {
           if (extra.now) setTimeout(() => { btn.classList.remove('added'); btn.title = title; btn.innerHTML = icon; }, 1500);
           done?.();
           this._queueBurst();
-        }).catch((err) => this._notify(String(err?.message || err)));
+        }).catch((err) => this._failed(err));
       };
     });
     menu.querySelector('button').focus({ preventScroll: true });

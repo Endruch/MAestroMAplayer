@@ -18,7 +18,7 @@ from homeassistant.helpers.typing import ConfigType
 from .const import DOMAIN
 from .dsp import async_setup_auto_dsp, async_unload_auto_dsp
 from .player import async_register_player
-from .queue import async_unload_queues
+from .queue import async_setup_queues, async_unload_queues
 
 CONFIG_SCHEMA = cv.empty_config_schema(DOMAIN)
 
@@ -55,6 +55,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await _register_frontend(hass)
     async_register_player(hass)
     await async_setup_auto_dsp(hass)
+    async_setup_queues(hass)
     await _ensure_loader(hass, True)
     return True
 

@@ -1,5 +1,5 @@
 import { image } from '../assets.js';
-import { u } from '../units.js';
+import { u } from '../../shared/units.js';
 
 const SCREWS = ['left', 'right'].flatMap((x) => ['top', 'bottom'].map((y) => `${image('screw')} ${x} ${u(6.5)} ${y} ${u(5.5)} / ${u(14)} ${u(14)} no-repeat`)).join(', ');
 
@@ -13,14 +13,10 @@ const FRAME = [
 ].join(', ');
 
 export const BASE = `
-:host { display: block; height: 100%; }
-* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-[hidden] { display: none !important; }
 .kiosk {
   position: relative; width: 100%; min-height: 100%; aspect-ratio: 1680 / 945; container-type: size; overflow: hidden;
   border-radius: var(--ha-card-border-radius, 12px); user-select: none; -webkit-user-select: none; background: #2a1207;
 }
-:host([panel]) .kiosk { aspect-ratio: auto; border-radius: 0; height: calc(100vh - var(--header-height, 56px)); height: calc(100dvh - var(--header-height, 56px)); }
 .kiosk > * {
   --u: min(100cqw / 1680, 100cqh / 945); --frame: ${u(34)}; --gap: ${u(20)}; --mid: ${u(690)};
   --ink: #2b1a0e; --cream: #f6e8c8; --amber: #ffc45e; --glow: #ff8a1e; --pen: #24357e;
@@ -47,16 +43,11 @@ export const BASE = `
 .plate::after { content: ''; position: absolute; z-index: 2; inset: ${u(-22)}; pointer-events: none; background: ${SCREWS}; filter: drop-shadow(0 ${u(1)} ${u(1)} #0008); }
 .plate > * { margin: ${u(-6)}; }
 .plate > h2 { display: flex; align-items: center; gap: ${u(12)}; margin: ${u(-2)} ${u(14)} ${u(6)}; font: 800 ${u(22)} / 1 'Helvetica Neue', Arial, sans-serif; letter-spacing: .08em; text-transform: uppercase; color: #2a1a0e; text-shadow: 0 1px #fff7; }
-button { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
-button svg { display: block; }
-.slider { position: relative; height: ${u(30)}; cursor: pointer; touch-action: pan-y; }
 .rail { position: absolute; left: 0; right: 0; top: 50%; translate: 0 -50%; }
 .fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; }
 .knob { position: absolute; top: 50%; left: 0; translate: -50% -50%; pointer-events: none; }
-.msg { padding: ${u(24)}; text-align: center; opacity: .75; }
 .na .tube-plate .seek, .na .keys, .na .eq-bands, .na .eq-bar > * { opacity: .4; pointer-events: none; }
 .na .eq-bar .stack > span, .off .eq-bar .stack > span { pointer-events: none !important; }
-@keyframes pulse { 50% { opacity: .4; } }
 `;
 
 export const OFF = `

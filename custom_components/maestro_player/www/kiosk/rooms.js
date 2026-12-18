@@ -1,8 +1,6 @@
-import { P, svg, clamp, esc } from '../core/maestro-core.js';
+import { P, svg, esc } from '../core/maestro-core.js';
 import { TEXT } from '../player/const.js';
-import { playerWS, togglePlayback } from '../player/ma.js';
 
-const HOLD = 1500;
 const ROOM_TICK = 1000;
 const SLIDER = '<div class="rail"><div class="fill"></div></div><div class="knob"></div>';
 
@@ -36,36 +34,15 @@ export const withRooms = (Base) => class extends Base {
 
   _bindRoom(row) {
     const id = row.dataset.id;
-    const main = this._config.entity;
     const $ = (name) => row.querySelector(`.${name}`);
-    const refs = { row, link: $('r-link'), pct: $('r-pct'), power: $('r-power'), mute: $('r-mute'), vol: $('r-vol'), now: $('r-now'), play: $('r-play'), title: $('r-title'), seek: $('r-seek') };
-    const fail = (e) => this._notify(String(e?.message || e));
-    const send = (type, data) => playerWS(this._hass, id, type, data).catch(fail);
-    refs.link.onclick = () => this._toggleLink(id, row);
+    const refs = { row, link: $('r-link'), pct: $('r-pct'), power: $('r-power'), mute: $('r-mute'), vol: $('r-vol'), now: $('r-now'), play: $('r-play'), next: $('r-next'), title: $('r-title'), seek: $('r-seek') };
     $('r-name').onclick = () => this._selectPlayer(id);
-    refs.power.onclick = () => this._toggleRoomPower(id);
-    refs.mute.onclick = () => send('mute', { group: false });
-    this._drag(refs.vol, (f) => {
-      this._roomDrag[id] = true;
-      this._setSlider(refs.vol, f);
-      refs.pct.textContent = `${Math.round(f * 100)}%`;
-    }, (f) => {
-      send('volume', { volume_level: f });
-      setTimeout(() => { delete this._roomDrag[id]; }, HOLD);
-    });
-    if (!refs.now) return refs;
-    refs.play.onclick = () => togglePlayback(this._hass, id).catch(fail);
-    $('r-next').onclick = () => send('next');
-    this._label($('r-next'), TEXT.next);
-    this._drag(refs.seek, (f) => { this._roomSeek = { id, f }; this._setSlider(refs.seek, f); }, (f) => {
-      const dur = this._duration(this._state(id)?.attributes || {});
-      if (dur) send('seek', { position: f * dur });
-      setTimeout(() => { this._roomSeek = null; }, HOLD);
-    });
-    return refs;
+    if (refs.next) this._label(refs.next, TEXT.next);
+    return this._bindRoomControls(id, refs);
   }
 
-  _syncRoom({ row, link, pct, power, mute, vol, now, play, title }, id) {
+  _syncRoom(refs, id) {
+    const { row, link, power, mute, now, play, title } = refs;
     const st = this._state(id);
     if (!st) return;
     const a = st.attributes;
@@ -96,25 +73,12 @@ export const withRooms = (Base) => class extends Base {
         play.innerHTML = svg(playing ? P.pause : P.play);
         this._label(play, playing ? TEXT.pause : TEXT.play);
       }
-      this._text(title, [a.media_title, a.media_artist].filter(Boolean).join(' — '));
+      this._text(title, this._roomTitle(a));
     }
-    if (this._roomDrag[id]) return;
-    const v = clamp(+a.volume_level || 0);
-    this._setSlider(vol, v);
-    this._text(pct, `${Math.round(v * 100)}%`);
+    this._syncRoomVolume(id, refs);
   }
 
-  _paintRoomSeek() {
-    this._roomsLive = false;
-    this._roomRows?.forEach(({ now, seek }, id) => {
-      const st = this._state(id);
-      if (!st || !now || now.hidden) return;
-      const dur = this._duration(st.attributes);
-      seek.classList.toggle('live', !dur);
-      if (st.state === 'playing' && dur) this._roomsLive = true;
-      if (this._roomSeek?.id !== id) this._setSlider(seek, dur ? clamp(this._position(st) / dur) : 1);
-    });
-  }
+  _paintRoomSeek() { this._roomsLive = this._syncRoomSeeks(); }
 
   _schedule() {
     super._schedule();

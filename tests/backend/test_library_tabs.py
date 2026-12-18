@@ -42,7 +42,7 @@ class LibraryTabTest(unittest.IsolatedAsyncioTestCase):
             {"name": "Mix", "uri": "library://playlist/1", "media_type": "playlist", "owner": "Music Assistant"},
         ]
         conn = await self.call(library.ws_library, tab="playlist", limit=10)
-        self.assertIsNone(conn.result[0]["owner"])
+        self.assertIsNone(conn.result[0]["by"])
 
     async def test_single_type_tab_reports_its_error(self):
         self.mass.fail["music/albums/library_items"] = Exception("Connection lost")

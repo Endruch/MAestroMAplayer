@@ -103,7 +103,7 @@ export class QueueMixin {
       this._paintQueue();
     } catch (err) {
       const list = this.shadowRoot.getElementById('qList');
-      if (list && token === this._qTok) this._queueMsg(list, `${this._t.error}<br><small>${esc(err?.message || err)}</small>`);
+      if (list && token === this._qTok) this._queueMsg(list, this._errorHtml(err));
     }
   }
 
@@ -122,13 +122,11 @@ export class QueueMixin {
 
   _queueRowHtml(it, st, q) {
     const t = this._t;
-    const img = typeof it.image === 'string' ? it.image : it.image?.path;
-    const who = (it.artists || []).map((x) => x.name).filter(Boolean).join(', ') || it.owner || it.album?.name || '';
     const kind = it.media_type && it.media_type !== 'track' ? (t.one[it.media_type] || '') : '';
     const now = st.current && it.media_type === 'radio' && q.stream
       ? [q.stream.artist, q.stream.title].filter(Boolean).join(' — ') : '';
-    const sub = now ? `♪ ${now}` : [kind, who, it.source?.name].filter(Boolean).join(' · ');
-    const art = (st.current && it.media_type === 'radio' && q.stream?.image) || img;
+    const sub = now ? `♪ ${now}` : [kind, it.by, it.source?.name].filter(Boolean).join(' · ');
+    const art = (st.current && it.media_type === 'radio' && q.stream?.image) || it.image;
     const canFav = !q.dynamic && !!it.uri && it.uri.includes('://');
     return `<div class="srow qrow${st.past ? ' past' : ''}${st.current ? ' cur' : ''}${it.available ? '' : ' na'}">
         ${st.locked ? '<span class="q-grip off"></span>' : `<span class="q-grip" title="${esc(t.drag)}">${svg(GRIP_P)}</span>`}
@@ -180,7 +178,7 @@ export class QueueMixin {
   _bindQueueRow(row, it) {
     row.onclick = (e) => {
       if (e.target.closest('.q-btn, .q-grip') || this._qState(it).current) return;
-      this._queueAction('play', it).catch((err) => this._notify(String(err?.message || err)));
+      this._queueAction('play', it).catch((err) => this._failed(err));
       this._queueChanged();
     };
     const fav = row.querySelector('.q-fav');
@@ -199,7 +197,7 @@ export class QueueMixin {
         this._favChanged(it.uri, want);
       } catch (err) {
         paint(!want);
-        this._notify(String(err?.message || err));
+        this._failed(err);
       }
     };
     const del = row.querySelector('.q-del');
@@ -208,7 +206,7 @@ export class QueueMixin {
       row.classList.add('gone');
       this._queue.items = this._queue.items.filter((x) => x !== it);
       this._queueAction('delete', it)
-        .catch((err) => this._notify(String(err?.message || err)))
+        .catch((err) => this._failed(err))
         .finally(() => this._loadQueue());
       setTimeout(() => this._paintQueue(), 180);
     };
@@ -263,7 +261,7 @@ export class QueueMixin {
       this._paintQueue();
       if (shift) {
         this._queueAction('move', it, shift)
-          .catch((err) => this._notify(String(err?.message || err)))
+          .catch((err) => this._failed(err))
           .finally(() => this._loadQueue());
       }
     };

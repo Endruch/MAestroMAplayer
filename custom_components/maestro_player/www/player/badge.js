@@ -1,8 +1,8 @@
 import { P, svg, clamp, THEME_NAMES, THEME_LABELS, DEFAULT_THEME, resolveTheme, openPopup } from '../core/maestro-core.js';
-import { TAG, TEXT, hasMedia, mediaDuration, livePosition, assetUrl } from './const.js';
+import { TAG, TEXT, hasMedia, leadState, cssUrl, mediaDuration, livePosition, assetUrl, artwork } from './const.js';
 import { BADGE_STYLE } from './styles.js';
 import { entityOn } from './power.js';
-import { playerWS, setPower, togglePlayback } from './ma.js';
+import { playerWS, setPower, errorText, notify } from './ma.js';
 import { MaestroPlayerCard } from './card.js';
 import { shadeFor } from './tone.js';
 
@@ -88,8 +88,8 @@ export class MaestroPlayerBadge extends HTMLElement {
     this._cache = {};
     this._els.next.setAttribute('aria-label', TEXT.next);
     if (this._els.power) this._els.power.setAttribute('aria-label', TEXT.power);
-    const fail = (err) => this.dispatchEvent(new CustomEvent('hass-notification', { detail: { message: String(err?.message || err) }, bubbles: true, composed: true }));
-    this._els.play.onclick = (e) => { e.stopPropagation(); togglePlayback(this._hass, c.entity).catch(fail); };
+    const fail = (err) => notify(this, errorText(err));
+    this._els.play.onclick = (e) => { e.stopPropagation(); playerWS(this._hass, c.entity, 'resume').catch(fail); };
     this._els.next.onclick = (e) => { e.stopPropagation(); playerWS(this._hass, c.entity, 'next').catch(fail); };
     const open = () => {
       if (c.popup === false) this.dispatchEvent(new CustomEvent('hass-more-info', { detail: { entityId: c.entity }, bubbles: true, composed: true }));
@@ -120,9 +120,7 @@ export class MaestroPlayerBadge extends HTMLElement {
     if (this._pending != null && on === this._pending) { this._pending = null; clearTimeout(this._pT); }
     e.b.classList.toggle('off', !on);
     if (e.power) { e.power.classList.toggle('on', on); e.power.classList.toggle('pending', this._pending != null); }
-    const g = a.group_members || [];
-    const lead = g.length > 1 && g[0] !== st.entity_id ? this._hass.states[g[0]] : null;
-    const src = lead || st, m = src.attributes;
+    const src = leadState(this._hass.states, st), m = src.attributes;
     const active = hasMedia(src);
     this._active = active;
     this._src = src.entity_id;
@@ -133,12 +131,12 @@ export class MaestroPlayerBadge extends HTMLElement {
     const playHtml = svg(src.state === 'playing' ? P.pause : P.play);
     if (this._cache.play !== playHtml) { this._cache.play = playHtml; e.play.innerHTML = playHtml; }
     e.play.setAttribute('aria-label', src.state === 'playing' ? t.pause : t.play);
-    const pic = active ? (m.entity_picture_local || m.entity_picture) : null;
+    const pic = active ? artwork(src) : null;
     const bgPic = this._theme?.art ? pic : null;
     if (pic !== this._cache.pic) {
       this._cache.pic = pic;
       const url = assetUrl(this._hass, pic);
-      const css = url ? `url("${url.replace(/"/g, '%22')}")` : '';
+      const css = cssUrl(url);
       e.img.style.backgroundImage = css; e.bg.style.backgroundImage = bgPic ? css : '';
       e.img.innerHTML = url ? '' : svg(P.note);
       this._applyShade(bgPic ? url : null);
@@ -161,7 +159,7 @@ export class MaestroPlayerBadge extends HTMLElement {
     if (!st || !this._els) return;
     const dur = this._active ? mediaDuration(st.attributes) : 0;
     const pos = livePosition(st);
-    const f = this._seekF != null ? this._seekF : dur ? clamp(pos / dur) : (this._active ? 1 : 0);
+    const f = dur ? clamp(pos / dur) : (this._active ? 1 : 0);
     this._els.fill.style.width = `${f * 100}%`;
     this._els.seek.classList.toggle('live', !dur);
   }

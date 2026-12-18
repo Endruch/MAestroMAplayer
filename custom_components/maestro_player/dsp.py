@@ -4,6 +4,7 @@ import asyncio
 import logging
 import math
 import re
+from collections.abc import Iterable
 from typing import Any
 
 import voluptuous as vol
@@ -111,21 +112,6 @@ def normalize(config: dict[str, Any]) -> dict[str, Any]:
     return {**config, "filters": filters}
 
 
-def with_preset(config: dict[str, Any] | None, gains: tuple[float, ...]) -> dict[str, Any]:
-    base = dict(config or {})
-    filters = list(base.get("filters") or [])
-    old = next((f for f in filters if f.get("type") == "parametric_eq"), None)
-    peq = {
-        **(old or {}),
-        "type": "parametric_eq",
-        "enabled": True,
-        "preamp": (old or {}).get("preamp", 0),
-        "bands": [_band(i, g) for i, g in enumerate(gains)],
-    }
-    filters = [peq if f is old else f for f in filters] if old else [*filters, peq]
-    return {"output_gain": 0, **base, "enabled": True, "filters": filters}
-
-
 def _peq(config: dict[str, Any] | None) -> dict[str, Any] | None:
     return next((f for f in (config or {}).get("filters") or [] if isinstance(f, dict) and f.get("type") == "parametric_eq"), None)
 
@@ -149,7 +135,7 @@ def eq_state(config: dict[str, Any] | None) -> dict[str, Any]:
     }
 
 
-def with_eq(config: dict[str, Any] | None, enabled: bool, preamp: float, gains: list[float]) -> dict[str, Any]:
+def _with_peq(config: dict[str, Any] | None, enabled: bool, preamp: float, gains: Iterable[float]) -> dict[str, Any]:
     base = dict(config or {})
     filters = list(base.get("filters") or [])
     old = _peq(base)
@@ -157,24 +143,51 @@ def with_eq(config: dict[str, Any] | None, enabled: bool, preamp: float, gains: 
         **(old or {}),
         "type": "parametric_eq",
         "enabled": enabled,
-        "preamp": _clamp(preamp),
-        "bands": [_band(i, _clamp(g)) for i, g in enumerate(gains)],
+        "preamp": preamp,
+        "bands": [_band(i, g) for i, g in enumerate(gains)],
     }
     others = any(f is not old and isinstance(f, dict) and f.get("enabled") for f in filters)
     filters = [peq if f is old else f for f in filters] if old else [*filters, peq]
     return {"output_gain": 0, **base, "enabled": enabled or others, "filters": filters}
 
 
+def with_eq(config: dict[str, Any] | None, enabled: bool, preamp: float, gains: list[float]) -> dict[str, Any]:
+    return _with_peq(config, enabled, _clamp(preamp), [_clamp(g) for g in gains])
+
+
+def with_preset(config: dict[str, Any] | None, gains: tuple[float, ...]) -> dict[str, Any]:
+    return _with_peq(config, True, (_peq(config) or {}).get("preamp", 0), gains)
+
+
+def matching_preset(gains: Iterable[float]) -> str | None:
+    gains = tuple(gains)
+    return next((n for n, p in PRESETS.items() if all(abs(a - b) < 0.05 for a, b in zip(p, gains))), None)
+
+
+def next_preset(current: str | None, step: int) -> str:
+    names = list(PRESETS)
+    if current not in PRESETS:
+        return names[0 if step > 0 else -1]
+    return names[(names.index(current) + step) % len(names)]
+
+
 def overridden(config: dict[str, Any] | None, preset: str | None) -> bool:
     gains = PRESETS.get(preset or "")
-    filters = (config or {}).get("filters") or []
-    peq = next((f for f in filters if isinstance(f, dict) and f.get("type") == "parametric_eq"), None)
+    peq = _peq(config)
     if gains is None or peq is None:
         return False
     if not config.get("enabled", True) or not peq.get("enabled", True):
         return True
     found = {b.get("frequency"): b.get("gain") or 0 for b in peq.get("bands") or [] if isinstance(b, dict)}
     return any(abs(found.get(f, 0) - g) > 0.05 for f, g in zip(FREQS, gains))
+
+
+async def _stored(mass: Any, player_id: str) -> dict[str, Any]:
+    return plain(await mass.send_command("config/players/dsp/get", player_id=player_id)) or {}
+
+
+def _listeners(hass: HomeAssistant) -> set[Any]:
+    return hass.data.setdefault(f"{_DATA}_listeners", set())
 
 
 class AutoDsp:
@@ -186,14 +199,10 @@ class AutoDsp:
         self.pending: dict[str, asyncio.TimerHandle] = {}
         self.tasks: dict[str, asyncio.Task] = {}
         self.unsub: Any = None
-        self.listeners: set[Any] = set()
+        self.listeners = _listeners(hass)
         self.eq: dict[str, dict[str, Any]] = {}
         self.edits: dict[str, dict[str, Any]] = {}
         self.lock = asyncio.Lock()
-
-    def listen(self, listener) -> Any:
-        self.listeners.add(listener)
-        return lambda: self.listeners.discard(listener)
 
     def _notify(self, entity_id: str) -> None:
         for listener in list(self.listeners):
@@ -207,7 +216,7 @@ class AutoDsp:
     async def read(self, entity_id: str) -> None:
         async with self.lock:
             mass, player_id = resolve(self.hass, entity_id)
-            config = plain(await mass.send_command("config/players/dsp/get", player_id=player_id))
+            config = await _stored(mass, player_id)
             if entity_id not in self.edits:
                 self._remember(entity_id, eq_state(config))
 
@@ -233,21 +242,21 @@ class AutoDsp:
                         del self.edits[entity_id]
 
     async def _write(self, entity_ids: list[str], eq: dict[str, Any]) -> None:
-        resolved = [resolve(self.hass, e) for e in entity_ids]
-        mass, player_id = resolved[0]
-        current = plain(await mass.send_command("config/players/dsp/get", player_id=player_id)) or {}
-        config = normalize(with_eq(current, **eq))
-        if config == current and len(resolved) == 1:
-            return
-        results = await asyncio.gather(
-            *(m.send_command("config/players/dsp/save", player_id=pid, config=config) for m, pid in resolved),
-            return_exceptions=True,
-        )
+        results = await asyncio.gather(*(self._write_player(e, eq) for e in entity_ids), return_exceptions=True)
         if isinstance(results[0], Exception):
             raise results[0]
         for entity_id, result in zip(entity_ids[1:], results[1:]):
             if isinstance(result, Exception):
                 _LOGGER.warning("Could not apply DSP to %s: %s", entity_id, result)
+                if self.edits.get(entity_id) is eq:
+                    self.eq.pop(entity_id, None)
+
+    async def _write_player(self, entity_id: str, eq: dict[str, Any]) -> None:
+        mass, player_id = resolve(self.hass, entity_id)
+        current = await _stored(mass, player_id)
+        config = normalize(with_eq(current, **eq))
+        if config != current:
+            await mass.send_command("config/players/dsp/save", player_id=player_id, config=config)
 
     async def load(self) -> None:
         data = await self.store.async_load() or {}
@@ -323,7 +332,7 @@ class AutoDsp:
             return
         try:
             async with self.lock:
-                current = plain(await mass.send_command("config/players/dsp/get", player_id=player_id)) or {}
+                current = await _stored(mass, player_id)
                 if entity_id not in self.players:
                     return
                 if overridden(current, self.players[entity_id]):
@@ -381,16 +390,25 @@ def auto_state(hass: HomeAssistant, entity_id: str) -> dict[str, Any]:
     auto: AutoDsp | None = hass.data.get(_DATA)
     players = auto.players if auto else {}
     eq = auto.eq.get(entity_id) if auto else None
-    return {"auto": entity_id in players, "preset": players.get(entity_id) or None, **(eq or {})}
+    preset = matching_preset(eq["gains"]) if eq else players.get(entity_id) or None
+    return {"auto": entity_id in players, "preset": preset, **(eq or {})}
 
 
 def listen_auto(hass: HomeAssistant, listener) -> Any:
-    auto: AutoDsp | None = hass.data.get(_DATA)
-    return auto.listen(listener) if auto else None
+    listeners = _listeners(hass)
+    listeners.add(listener)
+    return lambda: listeners.discard(listener)
 
 
-def _presets() -> list[list[Any]]:
-    return [[n, list(gains)] for n, gains in PRESETS.items()]
+def edited(eq: dict[str, Any], msg: dict[str, Any]) -> dict[str, Any]:
+    preset = next_preset(matching_preset(eq["gains"]), msg["step"]) if "step" in msg else msg.get("preset")
+    if preset:
+        return {**eq, "enabled": True, "gains": [_clamp(g) for g in PRESETS[preset]]}
+    return {
+        "enabled": msg.get("enabled", eq["enabled"]),
+        "preamp": _clamp(msg.get("preamp", eq["preamp"])),
+        "gains": [_clamp(g) for g in msg.get("gains", eq["gains"])],
+    }
 
 
 @websocket_api.websocket_command(
@@ -402,7 +420,7 @@ async def ws_dsp_get(hass: HomeAssistant, connection, msg: dict[str, Any]) -> No
         check(connection, msg["entity_id"], POLICY_READ)
         resolve(hass, msg["entity_id"])
         await _auto(hass).read(msg["entity_id"])
-        return {**auto_state(hass, msg["entity_id"]), "presets": _presets()}
+        return {**auto_state(hass, msg["entity_id"]), "presets": list(PRESETS)}
 
     await run(connection, msg, _do())
 
@@ -411,9 +429,11 @@ async def ws_dsp_get(hass: HomeAssistant, connection, msg: dict[str, Any]) -> No
     {
         vol.Required("type"): "maestro_player/player/dsp/save",
         vol.Required("entity_id"): cv.entity_id,
-        vol.Required("enabled"): bool,
-        vol.Required("preamp"): vol.Coerce(float),
-        vol.Required("gains"): vol.All([vol.Coerce(float)], vol.Length(min=len(FREQS), max=len(FREQS))),
+        vol.Exclusive("preset", "source"): vol.In(list(PRESETS)),
+        vol.Exclusive("step", "source"): vol.In([-1, 1]),
+        vol.Exclusive("gains", "source"): vol.All([vol.Coerce(float)], vol.Length(min=len(FREQS), max=len(FREQS))),
+        vol.Optional("enabled"): bool,
+        vol.Optional("preamp"): vol.Coerce(float),
     }
 )
 @websocket_api.async_response
@@ -423,8 +443,10 @@ async def ws_dsp_save(hass: HomeAssistant, connection, msg: dict[str, Any]) -> N
         for t in targets:
             check(connection, t, POLICY_CONTROL)
             resolve(hass, t)
-        eq = {"enabled": msg["enabled"], "preamp": _clamp(msg["preamp"]), "gains": [_clamp(g) for g in msg["gains"]]}
-        await _auto(hass).edit(targets, eq)
+        auto = _auto(hass)
+        if msg["entity_id"] not in auto.eq:
+            await auto.read(msg["entity_id"])
+        await auto.edit(targets, edited(auto.eq[msg["entity_id"]], msg))
         return auto_state(hass, msg["entity_id"])
 
     await run(connection, msg, _do())
@@ -434,25 +456,17 @@ async def ws_dsp_save(hass: HomeAssistant, connection, msg: dict[str, Any]) -> N
     {
         vol.Required("type"): "maestro_player/player/dsp/auto",
         vol.Required("entity_id"): cv.entity_id,
-        vol.Optional("enabled"): bool,
+        vol.Required("enabled"): bool,
     }
 )
 @websocket_api.async_response
 async def ws_dsp_auto(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     async def _do():
-        entity_id = msg["entity_id"]
-        auto = _auto(hass)
-        check(connection, entity_id, POLICY_READ)
-        if "enabled" in msg:
-            targets = group_targets(hass, entity_id)
-            for t in targets:
-                check(connection, t, POLICY_CONTROL)
-            auto.set(targets, msg["enabled"])
-        return {
-            "enabled": entity_id in auto.players,
-            "preset": auto.players.get(entity_id) or None,
-            "presets": _presets(),
-        }
+        targets = group_targets(hass, msg["entity_id"])
+        for t in targets:
+            check(connection, t, POLICY_CONTROL)
+        _auto(hass).set(targets, msg["enabled"])
+        return auto_state(hass, msg["entity_id"])
 
     await run(connection, msg, _do())
 

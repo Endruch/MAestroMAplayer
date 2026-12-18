@@ -42,6 +42,7 @@ export class StatusMixin {
     if ('info' in diff) this._applyInfo();
     if ('wave' in diff) this._applyWave();
     if ('eq' in diff) this._autoChanged(s.eq);
+    if ('sources' in diff) this._followSources(s.sources);
     if ('rooms' in diff) { this._update(); if (this._panel === 'rooms') this._renderRooms(); }
   }
 }

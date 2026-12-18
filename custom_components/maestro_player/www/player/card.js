@@ -1,7 +1,7 @@
 import { P, svg, clamp, esc, STYLE_BASE, STYLE_MQ, resolveTheme } from '../core/maestro-core.js';
-import { TAG, SPEAKERS_SVG, LIBRARY_SVG, EQ_SVG, TEXT, maSvg, hasMedia, fmt, PLAYER_ITEMS, readConfig, flatConfig, mediaDuration, livePosition, assetUrl } from './const.js';
+import { TAG, HOLD, SPEAKERS_SVG, LIBRARY_SVG, EQ_SVG, TEXT, maSvg, hasMedia, leadState, cssUrl, fmt, PLAYER_ITEMS, readConfig, flatConfig, mediaDuration, livePosition, assetUrl, artwork } from './const.js';
 import { PLAYER_STYLE } from './styles.js';
-import { MaMixin, togglePlayback } from './ma.js';
+import { MaMixin } from './ma.js';
 import { StatusMixin } from './status.js';
 import { PowerMixin } from './power.js';
 import { WaveMixin } from './wave.js';
@@ -11,8 +11,10 @@ import { QueueMixin } from './queue.js';
 import { SearchMixin } from './search.js';
 import { RoomsMixin } from './rooms.js';
 import { AddMenuMixin } from './menu.js';
-import { EQ_FREQS, DspMixin } from './dsp.js';
+import { DspMixin, flatEq } from './dsp.js';
 import { shadeFor } from './tone.js';
+
+const VOLUME_RATE = 250;
 
 export class MaestroPlayerCard extends HTMLElement {
   constructor() {
@@ -23,7 +25,7 @@ export class MaestroPlayerCard extends HTMLElement {
     this._seekFrac = null;
     this._volFrac = null;
     this._roomDrag = {};
-    this._eq = { enabled: true, preamp: 0, gains: EQ_FREQS.map(() => 0) };
+    this._eq = flatEq();
     this._loop = (t) => { this._raf = null; try { this._tick(t); } catch (_) {} this._schedule(); };
   }
 
@@ -87,15 +89,15 @@ export class MaestroPlayerCard extends HTMLElement {
   _resetPlayerState() {
     this._gen = (this._gen || 0) + 1;
     this._auto = false;
-    for (const k of ['_qChangeT', '_searchT', '_autoT']) clearTimeout(this[k]);
+    for (const k of ['_qChangeT', '_searchT']) clearTimeout(this[k]);
     this._queueLive(false);
     this._statusLive(false);
     Object.assign(this, {
-      _entry: null, _added: new Set(), _qSig: null,
+      _added: new Set(), _qSig: null,
       _queue: null, _queueLen: 0, _qPos: null, _qTok: (this._qTok || 0) + 1, _searchTok: (this._searchTok || 0) + 1, _srcSel: undefined,
       _status: {}, _favUri: null, _fav: null,
       _info: null, _infoUri: null, _infoLoading: false,
-      _eq: { enabled: true, preamp: 0, gains: EQ_FREQS.map(() => 0) },
+      _eq: flatEq(),
       _dynamic: false, _wave: null,
     });
   }
@@ -183,7 +185,9 @@ export class MaestroPlayerCard extends HTMLElement {
 
   disconnectedCallback() {
     this._sleep();
-    for (const k of ['_qChangeT', '_wheelT', '_seekT', '_volT', '_pwT', '_autoT']) clearTimeout(this[k]);
+    for (const k of ['_qChangeT', '_seekT', '_volT', '_pwT']) clearTimeout(this[k]);
+    this._seekFrac = this._volFrac = this._waveHover = this._roomSeek = this._pwPending = null;
+    this._roomDrag = {};
     this._queueLive(false);
     this._statusLive(false);
     this._closeAddMenu();
@@ -197,15 +201,7 @@ export class MaestroPlayerCard extends HTMLElement {
 
   _state(id = this._config.entity) { return this._hass?.states?.[id]; }
 
-  _shown(st = this._state()) {
-    const g = st?.attributes.group_members || [];
-    const lead = g.length > 1 && g[0] !== st.entity_id ? this._state(g[0]) : null;
-    return lead || st;
-  }
-
-  _command(type, data) {
-    return this._ws(type, data).catch((e) => { this._notify(String(e?.message || e)); return null; });
-  }
+  _shown(st = this._state()) { return leadState(this._hass?.states, st); }
 
   _seekTo(f) {
     const dur = this._duration(this._shown()?.attributes || {});
@@ -314,31 +310,17 @@ export class MaestroPlayerCard extends HTMLElement {
     this._qInlineDone = false;
 
     this._bindOffClock(this.shadowRoot.querySelector('.offclock'));
-    if (this._els.power) this._els.power.onclick = () => this._togglePower();
     $('sourceBtn').onclick = () => this._togglePanel('src');
     if (this._els.info) this._els.info.onclick = () => this._togglePanel('info');
-    $('roomsBtn').onclick = () => (this._unlinkMode ? this._unlink() : this._togglePanel('rooms'));
+    $('roomsBtn').onclick = () => (this._unlinkMode ? this._command('group') : this._togglePanel('rooms'));
     if (this._els.roomsOff) this._els.roomsOff.onclick = () => this._togglePanel('rooms');
     if (this._els.eqBtn) this._els.eqBtn.onclick = () => this._togglePanel('eq');
     this.shadowRoot.querySelectorAll('.sec').forEach((box) => {
       const tg = box.querySelector('button.sec-toggle');
       if (tg) tg.onclick = () => this._setCollapsed(box.dataset.sec, !this._secCollapsed[box.dataset.sec]);
     });
-    this._els.muteBtn.onclick = () => this._muteAll();
-    this._els.shuffle.onclick = () => this._command('mode', { mode: 'shuffle' });
-    this._els.repeat.onclick = () => this._command('mode', { mode: 'repeat' });
-    this._els.play.onclick = () => togglePlayback(this._hass, this._config.entity).catch((e) => this._notify(String(e?.message || e)));
-    this._els.fav.onclick = () => this._toggleFavorite();
-    $('nextBtn').onclick = () => this._command('next');
-    if ($('prevBtn')) $('prevBtn').onclick = () => this._command('previous');
-
-    const seekEnd = (f) => {
-      this._seekTo(f);
-      clearTimeout(this._seekT);
-      this._seekT = setTimeout(() => { this._seekFrac = null; this._wake(); }, 1500);
-    };
-    this._drag(this._els.progress, (f) => { this._seekFrac = f; }, seekEnd);
-    this._drag(this._els.wave, (f) => { this._seekFrac = f; }, seekEnd);
+    this._bindTransport();
+    this._bindSeek();
     this._els.wave.addEventListener('pointermove', (ev) => {
       if (ev.pointerType !== 'mouse') return;
       const r = this._els.wave.getBoundingClientRect();
@@ -347,16 +329,54 @@ export class MaestroPlayerCard extends HTMLElement {
     });
     this._els.wave.addEventListener('pointerleave', () => { this._waveHover = null; this._wake(); });
 
-    let last = 0;
-    this._drag(this._els.vol, (f) => {
-      this._volFrac = f; this._setSlider(this._els.vol, f);
-      const now = Date.now(); if (now - last > 250) { last = now; this._setMasterVolume(f); }
-    }, (f) => {
-      this._setMasterVolume(f);
-      clearTimeout(this._volT);
-      this._volT = setTimeout(() => { this._volFrac = null; }, 1500);
-    });
+    const { move, end } = this._volumeDrag();
+    this._drag(this._els.vol, move, end);
     this._a11y();
+  }
+
+  _bindTransport() {
+    const e = this._els;
+    const $ = (id) => this.shadowRoot.getElementById(id);
+    e.play.onclick = () => this._command('resume');
+    e.shuffle.onclick = () => this._command('mode', { mode: 'shuffle' });
+    e.repeat.onclick = () => this._command('mode', { mode: 'repeat' });
+    e.muteBtn.onclick = () => this._command('mute');
+    if (e.fav) e.fav.onclick = () => this._toggleFavorite();
+    if (e.power) e.power.onclick = () => this._togglePower();
+    $('nextBtn').onclick = () => this._command('next');
+    $('prevBtn').onclick = () => this._command('previous');
+  }
+
+  _bindSeek() {
+    const move = (f) => { clearTimeout(this._seekT); this._seekFrac = f; };
+    const end = (f) => {
+      move(f);
+      this._seekTo(f);
+      this._seekT = setTimeout(() => { this._seekFrac = null; this._wake(); }, HOLD);
+    };
+    this._drag(this._els.progress, move, end);
+    this._drag(this._els.wave, move, end);
+  }
+
+  _volumeDrag() {
+    let sent = 0;
+    const show = (f) => {
+      clearTimeout(this._volT);
+      this._volFrac = f;
+      this._setSlider(this._els.vol, f);
+    };
+    return {
+      move: (f) => {
+        show(f);
+        const now = Date.now();
+        if (now - sent > VOLUME_RATE) { sent = now; this._setMasterVolume(f); }
+      },
+      end: (f) => {
+        show(f);
+        this._setMasterVolume(f);
+        this._volT = setTimeout(() => { this._volFrac = null; }, HOLD);
+      },
+    };
   }
 
   _drag(el, onMove, onEnd, axis = 'x') {
@@ -521,11 +541,11 @@ export class MaestroPlayerCard extends HTMLElement {
 
     this._followInfo(active ? a.media_content_id : null);
 
-    const pic = active && this._theme?.art ? (a.entity_picture_local || a.entity_picture) : null;
+    const pic = active && this._theme?.art ? artwork(src) : null;
     if (pic !== this._pic) {
       this._pic = pic;
       const url = this._url(pic);
-      e.bg.style.backgroundImage = url ? `url("${url.replace(/"/g, '%22')}")` : '';
+      e.bg.style.backgroundImage = cssUrl(url);
       this._applyShade(url);
     }
     this._wake();
@@ -592,17 +612,12 @@ export class MaestroPlayerCard extends HTMLElement {
     this._drawWave(frac);
     if (this._panel === 'eq' || this._config.dsp_inline) this._drawEqGraph();
     if (this._infoOpen() && this._lrc && this._infoTab === 'lyrics') this._syncLyrics(st);
-    if (this._panel === 'rooms' && time - (this._roomsT || 0) > 500) { this._roomsT = time; this._roomsProgress(); }
+    if (this._panel === 'rooms' && time - (this._roomsT || 0) > 500) { this._roomsT = time; this._syncRoomSeeks(); }
   }
 
   _hasPower() { return !!this._config.power_entity && this._config.show_power !== false; }
 
-  _notify(message) {
-    this.dispatchEvent(new CustomEvent('hass-notification', { detail: { message }, bubbles: true, composed: true }));
-  }
-
   _setSourceName(name) {
-    this._srcName = name || null;
     const el = this._els.srcName;
     if (!el) return;
     const show = !!name && this._active;
@@ -630,8 +645,6 @@ export class MaestroPlayerCard extends HTMLElement {
     const ids = this._groupIds();
     return ids.length > 0 && ids.every((id) => this._state(id).attributes.is_volume_muted);
   }
-
-  _muteAll() { this._command('mute', { mute: !this._groupMuted() }); }
 
   _setMasterVolume(v) {
     if (this._state()) this._command('volume', { volume_level: Math.round(clamp(v) * 100) / 100, sync_group: !!this._config.sync_group_volume });

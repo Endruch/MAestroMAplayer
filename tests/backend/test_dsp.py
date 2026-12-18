@@ -104,6 +104,17 @@ class AutoDspTest(unittest.IsolatedAsyncioTestCase):
     async def settle(self):
         await until(lambda: not self.auto.pending and not self.auto.tasks)
 
+    async def test_group_equalizer_keeps_own_settings_of_each_room(self):
+        high_pass = {"type": "high_pass", "enabled": True, "frequency": 80}
+        self.configs["uid_kitchen"] = {"enabled": True, "output_gain": -6, "filters": [high_pass]}
+        eq = {"enabled": True, "preamp": -2, "gains": [1] + [0] * 9}
+        await self.auto._write([LIVING, KITCHEN], eq)
+        kitchen = self.configs["uid_kitchen"]
+        self.assertEqual(kitchen["output_gain"], -6)
+        self.assertIn(high_pass, kitchen["filters"])
+        self.assertEqual(self.gains("uid_kitchen"), self.gains())
+        self.assertEqual(self.configs["uid_living"]["output_gain"], 0)
+
     async def test_enable_applies_preset_for_current_track(self):
         self.auto.set([LIVING], True)
         await self.settle()
@@ -267,19 +278,39 @@ class DspCommandTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_auto_toggle_covers_the_whole_group(self):
         conn = await self.call(dsp.ws_dsp_auto, entity_id=KITCHEN, enabled=True)
-        self.assertTrue(conn.result["enabled"])
+        self.assertTrue(conn.result["auto"])
         self.assertEqual(set(self.hass.data[dsp._DATA].players), {LIVING, KITCHEN})
-        self.assertEqual(len(conn.result["presets"]), len(dsp.PRESETS))
         await self.call(dsp.ws_dsp_auto, entity_id=LIVING, enabled=False)
-        self.assertEqual(self.hass.data[dsp._DATA].players, {})
-
-    async def test_auto_query_does_not_change_state(self):
-        conn = await self.call(dsp.ws_dsp_auto, entity_id="media_player.office")
-        self.assertEqual(conn.result["enabled"], False)
         self.assertEqual(self.hass.data[dsp._DATA].players, {})
 
     async def save(self, entity_id=LIVING, enabled=True, preamp=0, gains=None):
         return await self.call(dsp.ws_dsp_save, entity_id=entity_id, enabled=enabled, preamp=preamp, gains=gains or [0] * 10)
+
+    async def test_preset_steps_from_the_current_bands(self):
+        self.mass.responses["config/players/dsp/get"] = dsp.with_preset({}, dsp.PRESETS["Pop"])
+        names = list(dsp.PRESETS)
+        conn = await self.call(dsp.ws_dsp_save, entity_id="media_player.office", step=1)
+        self.assertEqual(conn.result["preset"], names[names.index("Pop") + 1])
+        conn = await self.call(dsp.ws_dsp_save, entity_id="media_player.office", step=-1)
+        self.assertEqual(conn.result["preset"], "Pop")
+        self.assertEqual(conn.result["gains"], list(dsp.PRESETS["Pop"]))
+
+    async def test_custom_bands_step_to_the_first_or_last_preset(self):
+        self.mass.responses["config/players/dsp/get"] = dsp.with_preset({}, (5,) + (0,) * 9)
+        self.assertIsNone((await self.call(dsp.ws_dsp_get, entity_id="media_player.office")).result["preset"])
+        conn = await self.call(dsp.ws_dsp_save, entity_id="media_player.office", step=-1)
+        self.assertEqual(conn.result["preset"], list(dsp.PRESETS)[-1])
+
+    async def test_named_preset_switches_the_equalizer_on(self):
+        self.mass.responses["config/players/dsp/get"] = dsp.with_eq({}, False, -3, [2] * 10)
+        conn = await self.call(dsp.ws_dsp_save, entity_id="media_player.office", preset="Flat")
+        self.assertEqual(conn.result, {"auto": False, "preset": "Flat", "enabled": True, "preamp": -3, "gains": [0] * 10})
+
+    async def test_power_toggle_keeps_the_bands(self):
+        self.mass.responses["config/players/dsp/get"] = dsp.with_preset({}, dsp.PRESETS["Rock"])
+        conn = await self.call(dsp.ws_dsp_save, entity_id="media_player.office", enabled=False)
+        self.assertFalse(conn.result["enabled"])
+        self.assertEqual(conn.result["preset"], "Rock")
 
     async def test_manual_save_reaches_every_room(self):
         await self.save()
@@ -316,6 +347,7 @@ class DspCommandTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_manual_edit_is_reported_before_it_is_written(self):
         await self.call(dsp.ws_dsp_auto, entity_id=LIVING, enabled=True)
+        await self.call(dsp.ws_dsp_get, entity_id=LIVING)
         pending = asyncio.create_task(self.save(gains=[-7] + [0] * 9))
         await asyncio.sleep(0)
         state = {"auto": False, "preset": None, "enabled": True, "preamp": 0, "gains": [-7] + [0] * 9}
@@ -366,7 +398,8 @@ class DspCommandTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(conn.result["preamp"], 1)
         self.assertTrue(conn.result["enabled"])
         self.assertFalse(conn.result["auto"])
-        self.assertEqual(len(conn.result["presets"]), len(dsp.PRESETS))
+        self.assertEqual(conn.result["presets"], list(dsp.PRESETS))
+        self.assertIsNone(conn.result["preset"])
 
     async def test_auto_without_integration_loaded(self):
         dsp.async_unload_auto_dsp(self.hass)

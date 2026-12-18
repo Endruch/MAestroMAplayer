@@ -97,12 +97,20 @@ async def regroup(hass: HomeAssistant, entity_id: str, add_ids: list[str], remov
         return await _regroup(hass, entity_id, add_ids, remove_ids)
 
 
+def changes(hass: HomeAssistant, entity_id: str, room: str | None) -> tuple[list[str], list[str]]:
+    group = members(hass, entity_id)
+    if room is None:
+        return [], group[1:] if group[:1] == [entity_id] else group and [entity_id]
+    if room == entity_id or room in group:
+        return [], group and [room]
+    return [room], []
+
+
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "maestro_player/player/group",
         vol.Required("entity_id"): cv.entity_id,
-        vol.Optional("add", default=[]): [cv.entity_id],
-        vol.Optional("remove", default=[]): [cv.entity_id],
+        vol.Optional("room"): cv.entity_id,
         vol.Optional("power", default={}): {cv.entity_id: cv.entity_id},
     }
 )
@@ -110,16 +118,17 @@ async def regroup(hass: HomeAssistant, entity_id: str, add_ids: list[str], remov
 async def ws_group(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     async def _do():
         entity_id = msg["entity_id"]
-        named = {entity_id, *msg["add"], *msg["remove"]}
+        add, remove = changes(hass, entity_id, msg.get("room"))
+        named = {entity_id, *add, *remove}
         for t in named | {m for x in named for m in members(hass, x)}:
             check(connection, t, POLICY_CONTROL)
             resolve(hass, t)
-        wakes = [pe for t, pe in msg["power"].items() if msg["add"] and t in (entity_id, *msg["add"])]
+        wakes = [pe for t, pe in msg["power"].items() if add and t in (entity_id, *add)]
         for pe in wakes:
             check(connection, pe, POLICY_CONTROL)
         for pe in wakes:
             await wake(hass, pe)
-        return await regroup(hass, entity_id, msg["add"], msg["remove"])
+        return await regroup(hass, entity_id, add, remove)
 
     await run(connection, msg, _do())
 

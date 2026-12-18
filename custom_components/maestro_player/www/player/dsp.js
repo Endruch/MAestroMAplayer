@@ -1,5 +1,6 @@
 import { P, svg, clamp, esc } from '../core/maestro-core.js';
 import { CLOSE_P } from './const.js';
+import { errorText } from './ma.js';
 
 export const EQ_FREQS = [60, 170, 310, 600, 1000, 3000, 6000, 12000, 14000, 16000];
 
@@ -7,23 +8,14 @@ export const EQ_MAX = 12;
 
 export const EQ_PRESETS = [];
 
+export const flatEq = () => ({ enabled: true, preamp: 0, gains: EQ_FREQS.map(() => 0), preset: 'Flat' });
+
 export const fLabel = (f) => (f >= 1000 ? `${f / 1000}K` : String(f));
 
 export const sign = (g) => (g > 0 ? `+${g}` : String(g));
 
 export class DspMixin {
   _dspGet() { return this._ws('dsp/get'); }
-
-  _dspSave() { return this._ws('dsp/save', { enabled: this._eq.enabled, preamp: this._eq.preamp, gains: this._eq.gains }); }
-
-  async _dspAuto(enabled) {
-    const gen = this._gen;
-    const r = await this._ws('dsp/auto', enabled === undefined ? {} : { enabled });
-    this._presets(r?.presets);
-    if (!this._isCurrent(gen)) return r;
-    this._auto = !!r?.enabled;
-    return r;
-  }
 
   _presets(list) {
     if (!EQ_PRESETS.length && list?.length) EQ_PRESETS.push(...list);
@@ -33,12 +25,14 @@ export class DspMixin {
   async _setAuto(enabled) {
     const gen = this._gen;
     try {
-      await this._dspAuto(enabled);
-      if (this._isCurrent(gen)) this._syncEq();
+      const r = await this._ws('dsp/auto', { enabled });
+      if (this._isCurrent(gen)) this._autoChanged(r);
     } catch (e) {
-      if (this._isCurrent(gen)) this._eqStatus(`${this._t.error}: ${e?.message || e}`, true);
+      if (this._isCurrent(gen)) this._eqFailed(e);
     }
   }
+
+  _eqFailed(e) { this._eqStatus(`${this._t.error}: ${errorText(e)}`, true); }
 
   _autoChanged(eq) {
     this._applyEq(eq);
@@ -49,19 +43,15 @@ export class DspMixin {
   _applyEq(eq) {
     this._auto = !!eq?.auto;
     if (!eq?.gains || (this._dspLoaded && this.shadowRoot.querySelector('.vs.drag'))) return;
-    this._eq = { enabled: !!eq.enabled, preamp: +eq.preamp || 0, gains: EQ_FREQS.map((_f, i) => +eq.gains[i] || 0) };
+    this._eq = { enabled: !!eq.enabled, preamp: +eq.preamp || 0, gains: EQ_FREQS.map((_f, i) => +eq.gains[i] || 0), preset: eq.preset || null };
     this._dspLoaded = true;
   }
 
   _renderPresetNames() {
     const pn = this.shadowRoot.getElementById('pname');
     if (!pn || pn.childElementCount === EQ_PRESETS.length + 1) return;
-    pn.innerHTML = `${EQ_PRESETS.map(([n], i) => `<span data-v="${i}">${esc(n)}</span>`).join('')}<span data-v="custom">${esc(this._t.custom)}</span>`;
+    pn.innerHTML = `${EQ_PRESETS.map((n) => `<span data-v="${esc(n)}">${esc(n)}</span>`).join('')}<span data-v="custom">${esc(this._t.custom)}</span>`;
     this._syncEq();
-  }
-
-  _presetIndex() {
-    return EQ_PRESETS.findIndex(([, g]) => g.every((v, i) => Math.abs(v - this._eq.gains[i]) < 0.05));
   }
 
   _renderEq(host = this._els.panel, inline = false) {
@@ -97,37 +87,25 @@ export class DspMixin {
       $('eqX').onclick = (e) => { e.stopPropagation(); this._togglePanel('eq'); };
     }
     $('eqAuto').onclick = () => this._setAuto(!this._auto);
-    $('eqPower').onclick = () => { this._eq.enabled = !this._eq.enabled; this._syncEq(); this._saveDsp(); };
-    $('eqReset').onclick = () => { this._applyPreset(0); };
-    const step = (d) => {
-      const cur = this._presetIndex();
-      if (!EQ_PRESETS.length) return;
-      const next = cur < 0 ? (d > 0 ? 0 : EQ_PRESETS.length - 1) : (cur + d + EQ_PRESETS.length) % EQ_PRESETS.length;
-      this._applyPreset(next);
-    };
-    $('prePrev').onclick = () => step(-1);
-    $('preNext').onclick = () => step(1);
+    $('eqPower').onclick = () => { this._eq.enabled = !this._eq.enabled; this._syncEq(); this._saveDsp({ enabled: this._eq.enabled }); };
+    $('eqReset').onclick = () => this._saveDsp({ preset: 'Flat' });
+    $('prePrev').onclick = () => this._saveDsp({ step: -1 });
+    $('preNext').onclick = () => this._saveDsp({ step: 1 });
     host.querySelectorAll('.band').forEach((b) => {
       const i = +b.dataset.b;
       const vs = b.querySelector('.vs');
-      const setFromFrac = (f) => {
-        const g = Math.round((f * 2 - 1) * EQ_MAX * 2) / 2;
-        if (i < 0) this._eq.preamp = g; else this._eq.gains[i] = g;
+      const set = (g) => {
+        if (i < 0) this._eq.preamp = g;
+        else { this._eq.gains[i] = g; this._eq.preset = null; }
         this._syncEq();
       };
-      this._drag(vs, setFromFrac, (f) => { setFromFrac(f); this._saveDsp(); }, 'y');
-      vs.addEventListener('dblclick', () => { if (i < 0) this._eq.preamp = 0; else this._eq.gains[i] = 0; this._syncEq(); this._saveDsp(); });
+      const move = (f) => set(Math.round((f * 2 - 1) * EQ_MAX * 2) / 2);
+      const save = () => this._saveDsp({ preamp: this._eq.preamp, gains: this._eq.gains });
+      this._drag(vs, move, (f) => { move(f); save(); }, 'y');
+      vs.addEventListener('dblclick', () => { set(0); save(); });
     });
     this._renderPresetNames();
     this._loadDsp();
-  }
-
-  _applyPreset(idx) {
-    if (!EQ_PRESETS[idx]) { this._eq.gains = this._eq.gains.map(() => 0); this._eq.enabled = true; this._syncEq(); this._saveDsp(); return; }
-    this._eq.gains = EQ_PRESETS[idx][1].slice();
-    this._eq.enabled = true;
-    this._syncEq();
-    this._saveDsp();
   }
 
   _syncEq() {
@@ -145,9 +123,9 @@ export class DspMixin {
       auto.querySelectorAll('.stack>span').forEach((x) => x.classList.toggle('on', x.dataset.v === mode));
       auto.classList.toggle('on', !!this._auto);
     }
-    const pi = this._presetIndex();
+    const shown = this._eq.preset || 'custom';
     const pn = this.shadowRoot.getElementById('pname');
-    pn.querySelectorAll(':scope>span').forEach((x) => x.classList.toggle('on', x.dataset.v === (pi >= 0 ? String(pi) : 'custom')));
+    pn.querySelectorAll(':scope>span').forEach((x) => x.classList.toggle('on', x.dataset.v === shown));
     root.querySelectorAll('.band').forEach((b) => {
       const i = +b.dataset.b;
       const g = i < 0 ? this._eq.preamp : this._eq.gains[i];
@@ -238,24 +216,23 @@ export class DspMixin {
       this._eqStatus(this._name(this._config.entity));
       this._syncEq();
     } catch (e) {
-      if (this._isCurrent(gen)) this._eqStatus(`${t.error}: ${e?.message || e}`, true);
+      if (this._isCurrent(gen)) this._eqFailed(e);
     }
   }
 
-  async _saveDsp() {
-    const t = this._t;
+  async _saveDsp(change) {
     if (!this._dspLoaded) return;
     const gen = this._gen;
     const tok = this._saveTok = (this._saveTok || 0) + 1;
     const latest = () => this._isCurrent(gen) && tok === this._saveTok;
-    this._eqStatus(t.applying);
+    this._eqStatus(this._t.applying);
     try {
-      const r = await this._dspSave();
+      const r = await this._ws('dsp/save', change);
       if (!latest()) return;
       this._autoChanged(r);
       this._eqStatus(this._name(this._config.entity));
     } catch (e) {
-      if (latest()) this._eqStatus(`${t.error}: ${e?.message || e}`, true);
+      if (latest()) this._eqFailed(e);
     }
   }
 }

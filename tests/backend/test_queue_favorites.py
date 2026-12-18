@@ -1,4 +1,6 @@
+import asyncio
 import unittest
+from types import SimpleNamespace
 
 from fakes import Connection, Hass, Mass
 from stubs import load
@@ -79,6 +81,50 @@ class FavoriteCacheTest(unittest.IsolatedAsyncioTestCase):
             handler(None)
         await self.flags()
         self.assertEqual(self.loads(), 2)
+
+    def emit(self, kind, data):
+        for handler in self.mass.handlers(kind):
+            handler(SimpleNamespace(event=kind, object_id=None, data=data))
+
+    async def test_unrelated_media_events_keep_cache(self):
+        await self.flags()
+        self.emit("media_item_updated", {"uri": "library://track/5", "media_type": "track", "favorite": False})
+        self.emit("media_item_updated", {"uri": "library://track/2", "media_type": "track", "favorite": True})
+        self.emit("media_item_deleted", {"uri": "library://track/5", "media_type": "track"})
+        self.emit("media_item_updated", {"uri": "library://genre/1", "media_type": "genre"})
+        await self.flags()
+        self.assertEqual((self.loads(), self.loads("radios")), (1, 1))
+
+    async def test_favorite_changes_reload_only_their_type(self):
+        changes = [
+            ("media_item_updated", {"uri": "library://track/1", "media_type": "track", "favorite": True}),
+            ("media_item_updated", {"uri": "library://track/2", "media_type": "track", "favorite": False}),
+            ("media_item_deleted", {"uri": "library://track/2", "media_type": "track"}),
+            ("favorite_updated", {"uri": "library://track/5", "media_type": "track", "favorite": True}),
+        ]
+        await self.flags()
+        for count, (kind, data) in enumerate(changes, 2):
+            with self.subTest(kind=kind, uri=data["uri"]):
+                self.emit(kind, data)
+                await self.flags()
+                self.assertEqual((self.loads(), self.loads("radios")), (count, 1))
+
+    async def test_simultaneous_requests_share_one_load(self):
+        flags = await asyncio.gather(*(self.flags() for _ in range(4)))
+        self.assertEqual(flags, [[False, True, True, True]] * 4)
+        self.assertEqual((self.loads(), self.loads("radios")), (1, 1))
+
+    async def test_change_during_load_is_not_lost(self):
+        watch = queue.watcher(self.hass)
+        watch.ensure(self.mass)
+        first = asyncio.create_task(watch.favorite_uris(self.mass, {"track"}))
+        while not self.loads():
+            await asyncio.sleep(0)
+        self.emit("favorite_updated", {"uri": "library://track/1", "media_type": "track", "favorite": True})
+        await first
+        self.favorites["tracks"].append({"uri": "library://track/1"})
+        uris, _loaded = await watch.favorite_uris(self.mass, {"track"})
+        self.assertIn("library://track/1", uris)
 
     async def test_reconnect_drops_cache(self):
         await self.flags()

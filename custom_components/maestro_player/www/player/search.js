@@ -3,6 +3,7 @@ import { PLUS_P, CHECK_P, fmt, bgStyle } from './const.js';
 
 const SEARCH_DELAY = 350;
 const SEARCH_LIMIT = 25;
+const SEARCH_TTL = 5 * 60 * 1000;
 const LIBRARY = 'library';
 
 export class SearchMixin {
@@ -34,7 +35,7 @@ export class SearchMixin {
     const q = value.trim();
     if (!q) { this._setSearching(false); return; }
     this._setSearching(true);
-    const cached = this._searchCache?.[this._searchKey(q)];
+    const cached = this._foundItems(this._searchKey(q));
     if (cached) { this._renderResults(cached); return; }
     this._searchMsg(this._t.searching);
     this._searchT = setTimeout(() => this._showSearch(q), SEARCH_DELAY);
@@ -134,22 +135,34 @@ export class SearchMixin {
     return `${q.trim().toLowerCase()}|${sel ? [...sel].sort().join(',') : '*'}`;
   }
 
+  _foundItems(key) {
+    const hit = this._searchCache?.get(key);
+    return hit && Date.now() - hit.ts < SEARCH_TTL ? hit.items : null;
+  }
+
+  _keepFound(key, items) {
+    const now = Date.now();
+    const cache = (this._searchCache ||= new Map());
+    for (const [old, { ts }] of cache) if (now - ts >= SEARCH_TTL) cache.delete(old);
+    cache.set(key, { ts: now, items });
+  }
+
   async _showSearch(q) {
     q = q.trim();
     if (!q) return;
     this._setSearching(true);
     const key = this._searchKey(q);
-    const cache = (this._searchCache ||= {});
     const token = (this._searchTok = (this._searchTok || 0) + 1);
-    if (cache[key]) { this._renderResults(cache[key]); return; }
+    const cached = this._foundItems(key);
+    if (cached) { this._renderResults(cached); return; }
     this._searchMsg(this._t.searching);
     const sel = this._filterSel();
     try {
       const items = await this._search(q, sel ? [...sel] : null);
-      cache[key] = items;
+      this._keepFound(key, items);
       if (token === this._searchTok && this._searchKey(this._q || '') === key) this._renderResults(items);
     } catch (err) {
-      if (token === this._searchTok) this._searchMsg(`${this._t.error}<br><small>${esc(err?.message || err)}</small>`);
+      if (token === this._searchTok) this._searchMsg(this._errorHtml(err));
     }
   }
 
@@ -165,13 +178,11 @@ export class SearchMixin {
     this._added ||= new Set();
     res.scrollTop = 0;
     res.innerHTML = items.map((it, i) => {
-      const img = typeof it.image === 'string' ? it.image : it.image?.path;
-      const who = (it.artists || []).map((x) => x.name).filter(Boolean).join(', ') || it.owner || it.album?.name || '';
       const kind = it.media_type !== 'track' ? (t.one[it.media_type] || '') : '';
-      const sub = [kind, who].filter(Boolean).join(' · ');
+      const sub = [kind, it.by].filter(Boolean).join(' · ');
       const added = this._added.has(it.uri);
       return `<div class="srow ${esc(it.media_type)}" data-i="${i}">
-        <div class="s-art" ${bgStyle(img && this._url(img))}>${img ? '' : svg(P.note)}</div>
+        <div class="s-art" ${bgStyle(this._url(it.image))}>${it.image ? '' : svg(P.note)}</div>
         <div class="s-text"><div class="s-name" title="${esc(it.name)}">${esc(it.name)}</div><div class="s-artist">${esc(sub)}</div></div>
         ${it.source ? `<span class="s-src" title="${esc(it.source.name)}">${esc(it.source.name)}</span>` : '<span class="s-src none"></span>'}
         <span class="s-time">${it.duration ? fmt(it.duration) : ''}</span>
@@ -189,7 +200,7 @@ export class SearchMixin {
       row.querySelector('.s-play').onclick = (e) => {
         e.stopPropagation();
         if (!it.uri) return;
-        this._playMedia(it.uri).catch((err) => this._notify(String(err?.message || err)));
+        this._playMedia(it.uri).catch((err) => this._failed(err));
         this._closeLib();
       };
     });
